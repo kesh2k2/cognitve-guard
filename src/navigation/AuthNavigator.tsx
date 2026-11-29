@@ -1,0 +1,46 @@
+import React from 'react';
+import {createNativeStackNavigator} from '@react-navigation/native-stack';
+
+import {AuthStackParamList} from './types';
+
+import WelcomeScreen from '../screens/onboarding/WelcomeScreen';
+
+import HowItWorksScreen from '../screens/onboarding/HowItWorksScreen';
+
+import PrivacyFirstScreen from '../screens/onboarding/PrivacyFirstScreen';
+
+import PermissionIntroScreen from '../screens/onboarding/PermissionIntroScreen';
+
+const Stack = createNativeStackNavigator<AuthStackParamList>();
+
+function AuthNavigator() {
+  return (
+    <Stack.Navigator
+      initialRouteName="Welcome"
+      screenOptions={{
+        headerShown: false,
+      }}>
+      <Stack.Screen
+        name="Welcome"
+        component={WelcomeScreen}
+      />
+
+      <Stack.Screen
+        name="HowItWorks"
+        component={HowItWorksScreen}
+      />
+
+      <Stack.Screen
+        name="PrivacyFirst"
+        component={PrivacyFirstScreen}
+      />
+
+      <Stack.Screen
+        name="PermissionIntro"
+        component={PermissionIntroScreen}
+      />
+    </Stack.Navigator>
+  );
+}
+
+export default AuthNavigator;

@@ -1,0 +1,123 @@
+import {NativeModules, Platform} from 'react-native';
+
+export type AppUsage = {
+  packageName: string;
+  totalTimeInForeground: number;
+  firstTimeStamp: number;
+  lastTimeStamp: number;
+};
+
+const {UsageStatsModule} = NativeModules;
+
+/**
+ * Apps that should not appear in the user's
+ * meaningful usage list.
+ */
+const EXCLUDED_PACKAGES = new Set([
+  'com.cognitiveguard',
+  'com.android.systemui',
+  'com.android.settings',
+  'com.android.launcher',
+  'com.android.permissioncontroller',
+  'com.google.android.permissioncontroller',
+]);
+
+/**
+ * Get today's application usage from Android.
+ *
+ * The data is:
+ * - filtered
+ * - sorted by usage time
+ * - limited to meaningful foreground usage
+ */
+export const getTodayUsage =
+  async (): Promise<AppUsage[]> => {
+    if (Platform.OS !== 'android') {
+      return [];
+    }
+
+    try {
+      if (!UsageStatsModule) {
+        console.error(
+          'UsageStatsModule is not available.',
+        );
+
+        return [];
+      }
+
+      const usageData =
+        await UsageStatsModule.getTodayUsage();
+
+      if (!Array.isArray(usageData)) {
+        console.error(
+          'Invalid usage data received from Android.',
+        );
+
+        return [];
+      }
+
+      const cleanedUsage: AppUsage[] =
+        usageData
+          .filter((app: AppUsage) => {
+            if (!app || !app.packageName) {
+              return false;
+            }
+
+            if (
+              EXCLUDED_PACKAGES.has(
+                app.packageName,
+              )
+            ) {
+              return false;
+            }
+
+            return (
+              app.totalTimeInForeground > 0
+            );
+          })
+          .map((app: AppUsage) => ({
+            packageName: app.packageName,
+            totalTimeInForeground:
+              Number(
+                app.totalTimeInForeground,
+              ),
+            firstTimeStamp:
+              Number(app.firstTimeStamp),
+            lastTimeStamp:
+              Number(app.lastTimeStamp),
+          }))
+          .filter(
+            app =>
+              app.totalTimeInForeground >
+              0,
+          )
+          .sort(
+            (a, b) =>
+              b.totalTimeInForeground -
+              a.totalTimeInForeground,
+          );
+
+      return cleanedUsage;
+    } catch (error: unknown) {
+      console.error(
+        "Failed to get today's app usage:",
+        error,
+      );
+
+      return [];
+    }
+  };
+
+/**
+ * Calculate total foreground usage
+ * from today's application usage.
+ */
+export const getTotalUsageTime = (
+  usage: AppUsage[],
+): number => {
+  return usage.reduce(
+    (total, app) =>
+      total + app.totalTimeInForeground,
+    0,
+  );
+};

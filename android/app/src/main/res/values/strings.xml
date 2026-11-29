@@ -1,3 +1,9 @@
 <resources>
+
     <string name="app_name">CognitiveGuard</string>
+
+    <string name="accessibility_service_description">
+        CognitiveGuard uses accessibility events to detect continuous scrolling patterns and provide optional digital wellbeing interventions. It does not read or store passwords, messages, photos, contacts, or keyboard input.
+    </string>
+
 </resources>

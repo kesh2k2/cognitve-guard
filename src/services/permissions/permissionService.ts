@@ -1,0 +1,174 @@
+import {
+  Linking,
+  PermissionsAndroid,
+  Platform,
+} from 'react-native';
+
+import {
+  checkAllPermissions,
+  checkNotificationPermission,
+  PermissionStatus,
+} from './permissionStatus';
+
+/**
+ * Open Android Usage Access settings.
+ *
+ * Usage Access is a special Android permission,
+ * so the user must enable it from Android Settings.
+ */
+export const requestUsageAccess =
+  async (): Promise<void> => {
+    if (Platform.OS !== 'android') {
+      return;
+    }
+
+    try {
+      await Linking.sendIntent(
+        'android.settings.USAGE_ACCESS_SETTINGS',
+      );
+    } catch (error) {
+      console.error(
+        'Failed to open Usage Access settings:',
+        error,
+      );
+    }
+  };
+
+/**
+ * Request notification permission.
+ *
+ * Android 13+ requires POST_NOTIFICATIONS.
+ * Older Android versions grant notification access automatically.
+ */
+export const requestNotificationPermission =
+  async (): Promise<boolean> => {
+    if (Platform.OS !== 'android') {
+      return false;
+    }
+
+    if (Platform.Version < 33) {
+      return true;
+    }
+
+    try {
+      const result =
+        await PermissionsAndroid.request(
+          PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
+        );
+
+      return (
+        result ===
+        PermissionsAndroid.RESULTS.GRANTED
+      );
+    } catch (error) {
+      console.error(
+        'Failed to request notification permission:',
+        error,
+      );
+
+      return false;
+    }
+  };
+
+/**
+ * Open CognitiveGuard Accessibility Service settings.
+ *
+ * The user must manually enable the service
+ * from Android Settings.
+ */
+export const requestAccessibilityPermission =
+  async (): Promise<void> => {
+    if (Platform.OS !== 'android') {
+      return;
+    }
+
+    try {
+      await Linking.sendIntent(
+        'android.settings.ACCESSIBILITY_SETTINGS',
+      );
+    } catch (error) {
+      console.error(
+        'Failed to open Accessibility settings:',
+        error,
+      );
+    }
+  };
+
+/**
+ * Open Android Overlay permission settings.
+ *
+ * The user must manually allow CognitiveGuard
+ * to display content over other apps.
+ */
+export const requestOverlayPermission =
+  async (): Promise<void> => {
+    if (Platform.OS !== 'android') {
+      return;
+    }
+
+    try {
+      await Linking.sendIntent(
+        'android.settings.action.MANAGE_OVERLAY_PERMISSION',
+      );
+    } catch (error) {
+      console.error(
+        'Failed to open Overlay settings:',
+        error,
+      );
+
+      // Fallback to general application settings.
+      try {
+        await Linking.openSettings();
+      } catch (fallbackError) {
+        console.error(
+          'Failed to open application settings:',
+          fallbackError,
+        );
+      }
+    }
+  };
+
+/**
+ * Check all CognitiveGuard permissions.
+ */
+export const getPermissionStatus =
+  async (): Promise<PermissionStatus> => {
+    return checkAllPermissions();
+  };
+
+/**
+ * Check whether all required permissions
+ * are available.
+ *
+ * Overlay permission is optional.
+ */
+export const areRequiredPermissionsGranted =
+  async (): Promise<boolean> => {
+    const status =
+      await checkAllPermissions();
+
+    return (
+      status.usageAccess &&
+      status.notifications &&
+      status.accessibility
+    );
+  };
+
+/**
+ * Request notification permission only.
+ *
+ * This is separated from the special Android
+ * permissions because notification permission
+ * can be requested directly.
+ */
+export const requestNotifications =
+  async (): Promise<boolean> => {
+    const alreadyGranted =
+      await checkNotificationPermission();
+
+    if (alreadyGranted) {
+      return true;
+    }
+
+    return requestNotificationPermission();
+  };
