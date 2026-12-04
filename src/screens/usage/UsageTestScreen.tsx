@@ -8,6 +8,7 @@ import React, {
 import {
   ActivityIndicator,
   Animated,
+  AppState,
   Easing,
   Pressable,
   RefreshControl,
@@ -16,6 +17,8 @@ import {
   Text,
   View,
 } from 'react-native';
+
+import {useFocusEffect} from '@react-navigation/native';
 
 import {
   AppUsage,
@@ -113,6 +116,9 @@ function UsageTestScreen() {
 
   const [error, setError] = useState('');
 
+  const isLoadingUsage = useRef(false);
+  const hasLoadedUsage = useRef(false);
+
   const fadeAnimation = useRef(
     new Animated.Value(0),
   ).current;
@@ -126,11 +132,20 @@ function UsageTestScreen() {
   ).current;
 
   const loadUsage = useCallback(
-    async (isRefresh = false) => {
-      if (isRefresh) {
-        setRefreshing(true);
-      } else {
-        setLoading(true);
+    async (isRefresh = false, isSilent = false) => {
+      if (isLoadingUsage.current) {
+        return;
+      }
+
+      isLoadingUsage.current = true;
+      const shouldAnimate = !isSilent || !hasLoadedUsage.current;
+
+      if (!isSilent) {
+        if (isRefresh) {
+          setRefreshing(true);
+        } else {
+          setLoading(true);
+        }
       }
 
       setError('');
@@ -141,50 +156,53 @@ function UsageTestScreen() {
 
         setUsage(data);
 
-        fadeAnimation.setValue(0);
-        slideAnimation.setValue(30);
-        progressAnimation.setValue(0);
+        if (shouldAnimate) {
+          fadeAnimation.setValue(0);
+          slideAnimation.setValue(30);
+          progressAnimation.setValue(0);
 
-        Animated.parallel([
-          Animated.timing(
-            fadeAnimation,
-            {
-              toValue: 1,
-              duration: 550,
-              easing:
-                Easing.out(
-                  Easing.cubic,
-                ),
-              useNativeDriver: true,
-            },
-          ),
+          Animated.parallel([
+            Animated.timing(
+              fadeAnimation,
+              {
+                toValue: 1,
+                duration: 550,
+                easing:
+                  Easing.out(
+                    Easing.cubic,
+                  ),
+                useNativeDriver: true,
+              },
+            ),
 
-          Animated.timing(
-            slideAnimation,
-            {
-              toValue: 0,
-              duration: 550,
-              easing:
-                Easing.out(
-                  Easing.cubic,
-                ),
-              useNativeDriver: true,
-            },
-          ),
+            Animated.timing(
+              slideAnimation,
+              {
+                toValue: 0,
+                duration: 550,
+                easing:
+                  Easing.out(
+                    Easing.cubic,
+                  ),
+                useNativeDriver: true,
+              },
+            ),
 
-          Animated.timing(
-            progressAnimation,
-            {
-              toValue: 1,
-              duration: 900,
-              easing:
-                Easing.out(
-                  Easing.cubic,
-                ),
-              useNativeDriver: false,
-            },
-          ),
-        ]).start();
+            Animated.timing(
+              progressAnimation,
+              {
+                toValue: 1,
+                duration: 900,
+                easing:
+                  Easing.out(
+                    Easing.cubic,
+                  ),
+                useNativeDriver: false,
+              },
+            ),
+          ]).start();
+        }
+        hasLoadedUsage.current = true;
       } catch (err) {
         console.error(
           'Usage loading failed:',
@@ -195,6 +213,7 @@ function UsageTestScreen() {
           'Failed to load application usage.',
         );
       } finally {
+        isLoadingUsage.current = false;
         setLoading(false);
         setRefreshing(false);
       }
@@ -206,9 +225,49 @@ function UsageTestScreen() {
     ],
   );
 
-  useEffect(() => {
-    loadUsage();
-  }, [loadUsage]);
+  useFocusEffect(
+    useCallback(() => {
+      let refreshTimer: ReturnType<typeof setInterval> | null = null;
+
+      const stopAutoRefresh = () => {
+        if (refreshTimer !== null) {
+          clearInterval(refreshTimer);
+          refreshTimer = null;
+        }
+      };
+
+      const startAutoRefresh = () => {
+        stopAutoRefresh();
+        refreshTimer = setInterval(() => {
+          if (AppState.currentState === 'active') {
+            void loadUsage(false, true);
+          }
+        }, 5000);
+      };
+
+      if (AppState.currentState === 'active') {
+        void loadUsage(false, hasLoadedUsage.current);
+        startAutoRefresh();
+      }
+
+      const subscription = AppState.addEventListener(
+        'change',
+        nextAppState => {
+          if (nextAppState === 'active') {
+            void loadUsage(false, hasLoadedUsage.current);
+            startAutoRefresh();
+          } else {
+            stopAutoRefresh();
+          }
+        },
+      );
+
+      return () => {
+        stopAutoRefresh();
+        subscription.remove();
+      };
+    }, [loadUsage]),
+  );
 
   const totalUsage =
     getTotalUsageTime(usage);

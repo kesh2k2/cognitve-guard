@@ -44,7 +44,7 @@ Open Android Studio and complete its first-run setup. In Android Studio, open
 
 ### SDK Platforms tab
 
-- **Android API 37** (Android SDK Platform 37)
+- **Android API 37.0** (Android SDK Platform 37.0)
 
 ### SDK Tools tab
 
@@ -62,12 +62,14 @@ Kotlin, or the NDK separately from other websites: the Gradle wrapper and SDK
 Manager handle them.
 
 If you prefer Command Prompt, install **Android SDK Command-line Tools
-(latest)** from SDK Manager first, then run these commands to accept licenses
-and install the project SDK components:
+(latest)** from SDK Manager first, then use the Android CLI to install the
+project SDK components:
 
 ```cmd
-call "%LOCALAPPDATA%\Android\Sdk\cmdline-tools\latest\bin\sdkmanager.bat" --licenses
-call "%LOCALAPPDATA%\Android\Sdk\cmdline-tools\latest\bin\sdkmanager.bat" "platforms;android-37" "build-tools;37.0.0" "platform-tools" "ndk;27.1.12297006" "emulator"
+set "SDK=%LOCALAPPDATA%\Android\Sdk"
+"%SDK%\cmdline-tools\latest\bin\android.exe" --no-metrics --sdk="%SDK%" sdk install ^
+  platforms/android-37.0 build-tools/37.0.0 platform-tools ^
+  ndk/27.1.12297006 emulator
 ```
 
 If you chose a non-default SDK location, replace
@@ -154,8 +156,17 @@ building; they are not npm packages to install globally.
 ## 4. Start an Android device and run the app
 
 In Android Studio, open **Device Manager**, create an Android emulator using an
-available API 37 system image, and start it. Alternatively, connect an Android
-phone with USB debugging enabled. Verify that Android sees the device:
+Android 37.0 Google APIs system image, and start it. Alternatively, connect an
+Android phone with USB debugging enabled. Verify that Android sees the device:
+
+The emulator system image is a large optional download. To install it from
+Command Prompt, run:
+
+```cmd
+set "SDK=%LOCALAPPDATA%\Android\Sdk"
+"%SDK%\cmdline-tools\latest\bin\android.exe" --no-metrics --sdk="%SDK%" sdk install ^
+  system-images/android-37.0/google_apis/x86_64
+```
 
 ```cmd
 adb devices

@@ -1,3 +1,4 @@
+
 import {NativeModules, Platform} from 'react-native';
 
 export type AppUsage = {
@@ -10,16 +11,28 @@ export type AppUsage = {
 const {UsageStatsModule} = NativeModules;
 
 /**
- * Apps that should not appear in the user's
- * meaningful usage list.
+ * System components that should not appear
+ * in the user's meaningful usage list.
  */
 const EXCLUDED_PACKAGES = new Set([
-  'com.cognitiveguard',
+  // Android system components
   'com.android.systemui',
-  'com.android.settings',
-  'com.android.launcher',
   'com.android.permissioncontroller',
   'com.google.android.permissioncontroller',
+
+  // Android launchers
+  'com.android.launcher',
+  'com.android.launcher2',
+  'com.android.launcher3',
+  'com.google.android.apps.nexuslauncher',
+  'com.sec.android.app.launcher',
+
+  // Android screensavers
+  'com.android.dreams.basic',
+  'com.android.dreams.phototable',
+
+  // Samsung accessibility component
+  'com.samsung.accessibility',
 ]);
 
 /**
@@ -88,8 +101,7 @@ export const getTodayUsage =
           }))
           .filter(
             app =>
-              app.totalTimeInForeground >
-              0,
+              app.totalTimeInForeground > 0,
           )
           .sort(
             (a, b) =>
