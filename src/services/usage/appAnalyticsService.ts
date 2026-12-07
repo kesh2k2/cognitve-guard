@@ -1,0 +1,108 @@
+import {getUsageHistory, formatLocalDate} from './usageHistoryService';
+import type {HistoricalAppUsage} from './usageHistoryService';
+
+export type AnalyticsPeriod = 'today' | 'week' | 'month';
+export type DailyAnalytics = {
+  date: string;
+  usageMs: number | null;
+  totalUsageMs: number | null;
+  intensity: number | null;
+  isToday: boolean;
+};
+
+const DAY_MS = 86400000;
+const PERIOD_DAYS: Record<AnalyticsPeriod, number> = {
+  today: 1, week: 7, month: 30,
+};
+
+function dateAt(base: Date, offset: number): string {
+  const date = new Date(base);
+  date.setDate(date.getDate() + offset);
+  return formatLocalDate(date);
+}
+
+function buildDays(records: HistoricalAppUsage[], dates: string[], packageName: string, today: string): DailyAnalytics[] {
+  const byDate = new Map<string, Map<string, number>>();
+  for (const record of records) {
+    const duration = record.totalTimeInForeground;
+    if (!record.packageName || !Number.isFinite(duration) || duration < 0) {
+      throw new Error('Invalid usage history record.');
+    }
+    let apps = byDate.get(record.usageDate);
+    if (!apps) {
+      apps = new Map();
+      byDate.set(record.usageDate, apps);
+    }
+    apps.set(record.packageName, Math.max(apps.get(record.packageName) ?? 0, duration));
+  }
+  const days = dates.map(date => {
+    const apps = byDate.get(date);
+    return {
+      date,
+      usageMs: apps ? apps.get(packageName) ?? 0 : null,
+      totalUsageMs: apps ? Array.from(apps.values()).reduce((a,b) => a+b, 0) : null,
+      intensity: null as number | null,
+      isToday: date === today,
+    };
+  });
+  const peak = Math.max(0, ...days.map(day => day.usageMs ?? 0));
+  return days.map(day => ({...day, intensity: day.usageMs === null ? null : peak === 0 ? 0 : day.usageMs / peak}));
+}
+
+export function calculateAppAnalytics(records: HistoricalAppUsage[], packageName: string, period: AnalyticsPeriod, now = new Date()) {
+  if (!packageName.trim()) throw new Error('Package name is required.');
+  const count = PERIOD_DAYS[period];
+  const today = formatLocalDate(now);
+  const dates = Array.from({length: count}, (_,i) => dateAt(now, i-count+1));
+  const previousDates = Array.from({length: count}, (_,i) => dateAt(now, i-2*count+1));
+  const daily = buildDays(records, dates, packageName, today);
+  const previous = buildDays(records, previousDates, packageName, today);
+  const recorded = daily.filter(day => day.usageMs !== null);
+  const totalUsageMs = recorded.reduce((sum,day) => sum+(day.usageMs ?? 0),0);
+  const allAppsUsageMs = recorded.reduce((sum,day) => sum+(day.totalUsageMs ?? 0),0);
+  const averageDailyMs = recorded.length ? totalUsageMs / recorded.length : null;
+  const highestDay = recorded.reduce<DailyAnalytics | null>((best,day) => (day.usageMs ?? 0) > (best?.usageMs ?? 0) ? day : best, null);
+  const completed = daily.filter(day => !day.isToday);
+  const previousCompleted = previous.slice(0, completed.length);
+  const comparable = completed.length > 0 && [...completed,...previousCompleted].every(day => day.usageMs !== null);
+  const currentComparableMs = completed.reduce((sum,day) => sum+(day.usageMs ?? 0),0);
+  const previousComparableMs = previousCompleted.reduce((sum,day) => sum+(day.usageMs ?? 0),0);
+  const growthPercent = comparable && previousComparableMs > 0 ? (currentComparableMs-previousComparableMs)/previousComparableMs*100 : null;
+  // Projection uses the last seven completed calendar days, independently of selected period.
+  const projectionDates = Array.from({length: 7}, (_,i) => dateAt(now,i-7));
+  const projectionDays = buildDays(records,projectionDates,packageName,today);
+  const projectionReady = projectionDays.every(day => day.usageMs !== null);
+  const annualProjectionMs = projectionReady ? projectionDays.reduce((sum,day) => sum+(day.usageMs ?? 0),0)/7*365 : null;
+  const usageSharePercent = allAppsUsageMs > 0 ? totalUsageMs/allAppsUsageMs*100 : null;
+  const insights: string[] = [];
+  if (recorded.length === 0) {
+    insights.push('No usage records are available for this period.');
+  } else {
+    if (usageSharePercent !== null) insights.push(`This app accounts for ${usageSharePercent.toFixed(1)}% of recorded app usage in this period.`);
+    if (highestDay) insights.push(`Your highest recorded usage in this period was on ${highestDay.date}.`);
+    if (growthPercent !== null) insights.push(`Usage across comparable recorded days ${growthPercent === 0 ? 'was unchanged' : `${growthPercent > 0 ? 'increased' : 'decreased'} by ${Math.abs(growthPercent).toFixed(1)}%`}.`);
+    if (annualProjectionMs !== null) insights.push(`If your recent usage rate continues, it would equal ${(annualProjectionMs/DAY_MS).toFixed(1)} full days per year.`);
+    if (recorded.length < count) insights.push('Some dates have no records. Totals may be incomplete.');
+  }
+  return {
+    packageName, period, startDate: dates[0], endDate: today,
+    daily, totalUsageMs: recorded.length ? totalUsageMs : null,
+    allAppsUsageMs: recorded.length ? allAppsUsageMs : null,
+    averageDailyMs, highestDay, usageSharePercent, growthPercent,
+    annualProjectionMs, annualProjectionDays: annualProjectionMs === null ? null : annualProjectionMs/DAY_MS,
+    studySessionEquivalent: recorded.length ? Math.floor(totalUsageMs/1800000) : null,
+    recordedDays: recorded.length, expectedDays: count, missingDays: count-recorded.length,
+    activeDays: recorded.filter(day => (day.usageMs ?? 0)>0).length,
+    comparisonDays: comparable ? completed.length : 0,
+    insights,
+  };
+}
+
+export type AppAnalytics = ReturnType<typeof calculateAppAnalytics>;
+
+export async function getAppAnalytics(packageName: string, period: AnalyticsPeriod): Promise<AppAnalytics> {
+  const now = new Date();
+  const lookback = Math.max(7, PERIOD_DAYS[period]*2-1);
+  const records = await getUsageHistory(dateAt(now,-lookback),formatLocalDate(now));
+  return calculateAppAnalytics(records,packageName,period,now);
+}

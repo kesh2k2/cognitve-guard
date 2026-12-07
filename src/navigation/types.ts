@@ -1,6 +1,12 @@
 export type RootStackParamList = {
   Auth: undefined;
   Main: undefined;
+
+  AppAnalytics: {
+    packageName: string;
+    appName: string;
+    appIcon?: string;
+  };
 };
 
 export type AuthStackParamList = {

@@ -10,6 +10,7 @@ import {
   Animated,
   AppState,
   Easing,
+  Image,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -18,7 +19,11 @@ import {
   View,
 } from 'react-native';
 
-import {useFocusEffect} from '@react-navigation/native';
+import {useFocusEffect, useNavigation} from '@react-navigation/native';
+import type {NativeStackNavigationProp} from '@react-navigation/native-stack';
+import type {RootStackParamList} from '../../navigation/types';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
+
 
 import {
   AppUsage,
@@ -26,12 +31,17 @@ import {
   getTotalUsageTime,
 } from '../../services/usage/usageService';
 
+import {getUsageHistory, getRecentDateRange, formatLocalDate, HistoricalAppUsage} from '../../services/usage/usageHistoryService';
+
 import colors from '../../theme/colors';
 import typography from '../../theme/typography';
 
 function formatUsageTime(
   milliseconds: number,
 ): string {
+  if (milliseconds > 0 && milliseconds < 60000) {
+    return '<1m';
+  }
   const totalMinutes = Math.floor(
     milliseconds / (1000 * 60),
   );
@@ -103,7 +113,7 @@ function formatTotalTime(
   return `${minutes}m`;
 }
 
-function UsageTestScreen() {
+function TodayUsageScreen() {
   const [usage, setUsage] = useState<
     AppUsage[]
   >([]);
@@ -115,6 +125,7 @@ function UsageTestScreen() {
     useState(false);
 
   const [error, setError] = useState('');
+  const [showAllApps, setShowAllApps] = useState(false);
 
   const isLoadingUsage = useRef(false);
   const hasLoadedUsage = useRef(false);
@@ -273,6 +284,8 @@ function UsageTestScreen() {
     getTotalUsageTime(usage);
 
   const topApps = usage.slice(0, 5);
+  const isExpanded = showAllApps && usage.length > 5;
+  const displayedApps = isExpanded ? usage : topApps;
 
   const highestUsage =
     topApps.length > 0
@@ -670,14 +683,14 @@ function UsageTestScreen() {
                   style={
                     styles.sectionTitle
                   }>
-                  Most Used Apps
+                  {isExpanded ? 'All Used Apps' : 'Most Used Apps'}
                 </Text>
 
                 <Text
                   style={
                     styles.sectionSubtitle
                   }>
-                  Your top activity today
+                  {isExpanded ? 'All tracked activity today' : 'Your top activity today'}
                 </Text>
               </View>
 
@@ -689,7 +702,7 @@ function UsageTestScreen() {
                   style={
                     styles.topCountText
                   }>
-                  TOP {topApps.length}
+                  {isExpanded ? `ALL ${usage.length}` : `TOP ${topApps.length}`}
                 </Text>
               </View>
             </View>
@@ -698,7 +711,7 @@ function UsageTestScreen() {
               style={
                 styles.appsCard
               }>
-              {topApps.map(
+              {displayedApps.map(
                 (app, index) => {
                   const percentage =
                     highestUsage > 0
@@ -708,7 +721,7 @@ function UsageTestScreen() {
 
                   return (
                     <AnimatedAppRow
-                      key={`${app.packageName}-${index}`}
+                      key={app.packageName}
                       app={app}
                       index={index}
                       percentage={
@@ -720,6 +733,20 @@ function UsageTestScreen() {
                     />
                   );
                 },
+              )}
+              {usage.length > 5 && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{expanded: isExpanded}}
+                  onPress={() => setShowAllApps(previous => !previous)}
+                  style={({pressed}) => [
+                    styles.viewAllButton,
+                    pressed && styles.retryButtonPressed,
+                  ]}>
+                  <Text style={styles.viewAllText}>
+                    {isExpanded ? 'Show Less' : `View All Apps (${usage.length})`}
+                  </Text>
+                </Pressable>
               )}
             </View>
           </Animated.View>
@@ -773,9 +800,8 @@ function UsageTestScreen() {
                   styles.insightText
                 }>
                 {topApps.length > 0
-                  ? `${getAppName(
-                      topApps[0]
-                        .packageName,
+                  ? `${topApps[0].appName || getAppName(
+                      topApps[0].packageName,
                     )} is your most used app today with ${formatUsageTime(
                       topApps[0]
                         .totalTimeInForeground,
@@ -808,6 +834,8 @@ function AnimatedAppRow({
   percentage: number;
   totalUsage: number;
 }) {
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+
   const rowAnimation = useRef(
     new Animated.Value(0),
   ).current;
@@ -817,7 +845,7 @@ function AnimatedAppRow({
   ).current;
 
   useEffect(() => {
-    const delay = index * 90;
+    const delay = Math.min(index, 4) * 90;
 
     Animated.parallel([
       Animated.timing(
@@ -873,9 +901,16 @@ function AnimatedAppRow({
       outputRange: ['4%', '100%'],
     });
 
-  const appName = getAppName(
+  const appName = app.appName || getAppName(
     app.packageName,
   );
+
+  const iconUri = app.appIcon
+    ? (app.appIcon.startsWith('data:image/')
+        ? app.appIcon
+        : `data:image/png;base64,${app.appIcon}`)
+    : undefined;
+  const [failedIconUri, setFailedIconUri] = useState<string | undefined>(undefined);
 
   return (
     <Animated.View
@@ -891,6 +926,16 @@ function AnimatedAppRow({
         },
       ]}>
 
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`View analytics for ${appName}`}
+        accessibilityHint="Opens detailed app usage analytics"
+        onPress={() => navigation.navigate('AppAnalytics', {
+          packageName: app.packageName,
+          appName,
+          appIcon: failedIconUri === iconUri ? undefined : iconUri,
+        })}
+        style={({pressed}) => ({opacity: pressed ? 0.65 : 1})}>
       <View
         style={
           styles.appTopRow
@@ -899,17 +944,26 @@ function AnimatedAppRow({
           style={
             styles.appIdentity
           }>
-          <View
-            style={
-              styles.appNumber
-            }>
-            <Text
+          {iconUri && failedIconUri !== iconUri ? (
+            <Image
+              source={{uri: iconUri}}
+              style={styles.appIcon}
+              resizeMode="contain"
+              onError={() => setFailedIconUri(iconUri)}
+            />
+          ) : (
+            <View
               style={
-                styles.appNumberText
+                styles.appNumber
               }>
-              {index + 1}
-            </Text>
-          </View>
+              <Text
+                style={
+                  styles.appNumberText
+                }>
+                {index + 1}
+              </Text>
+            </View>
+          )}
 
           <View
             style={
@@ -956,6 +1010,7 @@ function AnimatedAppRow({
           ]}
         />
       </View>
+      </Pressable>
     </Animated.View>
   );
 }
@@ -1245,6 +1300,21 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
 
+  viewAllButton: {
+    minHeight: 46,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginVertical: 8,
+    borderRadius: 12,
+    backgroundColor: colors.primaryLight,
+  },
+
+  viewAllText: {
+    fontSize: typography.fontSize.sm,
+    fontWeight: typography.fontWeight.bold,
+    color: colors.primary,
+  },
+
   appRow: {
     paddingVertical: 15,
     borderBottomWidth: 1,
@@ -1263,6 +1333,12 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
+  },
+
+  appIcon: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
   },
 
   appNumber: {
@@ -1539,6 +1615,150 @@ const styles = StyleSheet.create({
       typography.fontWeight.semibold,
     color: colors.white,
   },
+});
+
+type HistoryPeriod = 'Week' | 'Month';
+
+function HistoryView({period}: {period: HistoryPeriod}) {
+  const [records, setRecords] = useState<HistoricalAppUsage[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [icons, setIcons] = useState<Record<string, string | undefined>>({});
+  const [range, setRange] = useState(() => getRecentDateRange(period === 'Week' ? 7 : 30));
+  const requestId = useRef(0);
+  const load = useCallback(async () => {
+    const id = ++requestId.current;
+    setLoading(true);
+    setError('');
+    try {
+      // Save today's latest snapshot before reading local history.
+      const today = await getTodayUsage();
+      const nextRange = getRecentDateRange(period === 'Week' ? 7 : 30);
+      const data = await getUsageHistory(nextRange.startDate, nextRange.endDate);
+      if (id !== requestId.current) return;
+      setIcons(Object.fromEntries(today.map(app => [app.packageName, app.appIcon])));
+      setRange(nextRange);
+      setRecords(data);
+    } catch {
+      if (id === requestId.current) setError('Unable to load saved usage history. Check Usage Access and retry.');
+    } finally {
+      if (id === requestId.current) setLoading(false);
+    }
+  }, [period]);
+
+  useFocusEffect(useCallback(() => {
+    void load();
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') void load();
+    });
+    return () => { requestId.current++; subscription.remove(); };
+  }, [load]));
+
+  const totals = new Map<string, number>();
+  for (const record of records) {
+    totals.set(record.usageDate, (totals.get(record.usageDate) ?? 0) + record.totalTimeInForeground);
+  }
+  const days: string[] = [];
+  const cursor = new Date(`${range.startDate}T12:00:00`);
+  while (formatLocalDate(cursor) <= range.endDate && days.length < 30) {
+    days.push(formatLocalDate(cursor));
+    cursor.setDate(cursor.getDate() + 1);
+  }
+  const max = Math.max(1, ...totals.values());
+  const activeDate = selectedDate && days.includes(selectedDate) ? selectedDate : null;
+  const filtered = activeDate ? records.filter(r => r.usageDate === activeDate) : records;
+  const apps = new Map<string, AppUsage>();
+  for (const r of filtered) {
+    const previous = apps.get(r.packageName);
+    apps.set(r.packageName, {
+      packageName: r.packageName,
+      appName: r.appName || previous?.appName,
+      appIcon: icons[r.packageName],
+      totalTimeInForeground: (previous?.totalTimeInForeground ?? 0) + r.totalTimeInForeground,
+      firstTimeStamp: Math.min(previous?.firstTimeStamp ?? r.firstTimeStamp, r.firstTimeStamp),
+      lastTimeStamp: Math.max(previous?.lastTimeStamp ?? 0, r.lastTimeStamp),
+    });
+  }
+  const sorted = Array.from(apps.values()).sort((a,b) => b.totalTimeInForeground - a.totalTimeInForeground);
+  const total = getTotalUsageTime(sorted);
+  const periodTotal = records.reduce((sum, r) => sum + r.totalTimeInForeground, 0);
+  return (
+    <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}
+      refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={colors.primary} />}>
+      <Text style={styles.eyebrow}>DIGITAL WELLBEING</Text>
+      <Text style={styles.title}>Usage History</Text>
+      <Text style={styles.subtitle}>{range.startDate} – {range.endDate}</Text>
+      {error !== '' && <View style={historyStyles.card}><Text style={styles.errorText}>{error}</Text><Pressable onPress={load}><Text style={historyStyles.link}>Retry</Text></Pressable></View>}
+      {loading && records.length === 0 && <ActivityIndicator color={colors.primary} size="large" />}
+      {!loading && !error && records.length === 0 && <View style={historyStyles.card}><Text style={styles.emptyTitle}>No saved records</Text><Text style={styles.subtitle}>Missing history does not mean zero usage.</Text></View>}
+      {records.length > 0 && <>
+        <View style={historyStyles.card}>
+          <Text style={styles.sectionTitle}>Recorded screen time</Text>
+          <Text style={historyStyles.big}>{formatUsageTime(periodTotal)}</Text>
+          <Text style={styles.subtitle}>{totals.size} of {days.length} days with records</Text>
+          <Text style={styles.subtitle}>Average per recorded day: {formatUsageTime(periodTotal / totals.size)}</Text>
+          <Text style={styles.subtitle}>Today may be incomplete. Saved records may be partial.</Text>
+        </View>
+        <View style={historyStyles.card}>
+          <Text style={styles.sectionTitle}>Daily usage</Text>
+          <Text style={styles.subtitle}>Tap a day to view its apps. Scroll for more dates.</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={true}>
+            <View style={historyStyles.chart}>
+              {days.map(day => {
+                const value = totals.get(day);
+                return <Pressable key={day} accessibilityRole="button" accessibilityState={{selected: activeDate === day}}
+                  accessibilityLabel={`${day}, ${value === undefined ? 'no records' : formatUsageTime(value)}`}
+                  onPress={() => {setSelectedDate(day); setExpanded(false);}} style={[historyStyles.day, activeDate === day && historyStyles.selectedDay]}>
+                  <Text style={historyStyles.dayText}>{value === undefined ? '—' : formatUsageTime(value)}</Text>
+                  <View style={historyStyles.track}><View style={[historyStyles.bar, {height: value === undefined ? 0 : Math.max(2, 100 * value / max)}]} /></View>
+                  <Text style={historyStyles.dayText}>{day.slice(5)}</Text>
+                </Pressable>;
+              })}
+            </View>
+          </ScrollView>
+          <Text style={styles.subtitle}>— No saved records</Text>
+        </View>
+        <View style={historyStyles.card}>
+          <Text style={styles.sectionTitle}>{activeDate ?? 'Most used apps'}</Text>
+          {activeDate && <Pressable onPress={() => {setSelectedDate(null); setExpanded(false);}}><Text style={historyStyles.link}>Show entire period</Text></Pressable>}
+          <Text style={styles.subtitle}>{sorted.length ? `${formatUsageTime(total)} • ${sorted.length} apps` : 'No saved records for this date'}</Text>
+          {(expanded ? sorted : sorted.slice(0,5)).map((app,index) => <AnimatedAppRow key={app.packageName} app={app} index={index} percentage={sorted[0].totalTimeInForeground > 0 ? app.totalTimeInForeground / sorted[0].totalTimeInForeground : 0} totalUsage={total} />)}
+          {sorted.length > 5 && <Pressable onPress={() => setExpanded(v => !v)}><Text style={historyStyles.link}>{expanded ? 'Show Less' : `View All Apps (${sorted.length})`}</Text></Pressable>}
+        </View>
+      </>}
+      <Text style={styles.privacyNote}>Usage data is processed locally on your device.</Text>
+    </ScrollView>
+  );
+}
+
+function UsageTestScreen() {
+  const insets = useSafeAreaInsets();
+  const [period, setPeriod] = useState<'Today' | HistoryPeriod>('Today');
+  return <View style={[styles.container, {paddingTop: insets.top}]}>
+    <View style={historyStyles.tabs}>
+      {(['Today', 'Week', 'Month'] as const).map(item => <Pressable key={item} accessibilityRole="button" accessibilityState={{selected: period === item}} onPress={() => setPeriod(item)} style={[historyStyles.tab, period === item && historyStyles.activeTab]}><Text style={[historyStyles.tabText, period === item && historyStyles.activeText]}>{item}</Text></Pressable>)}
+    </View>
+    {period === 'Today' ? <TodayUsageScreen /> : <HistoryView key={period} period={period} />}
+  </View>;
+}
+
+const historyStyles = StyleSheet.create({
+  tabs: {flexDirection: 'row', marginHorizontal: 20, marginTop: 12, marginBottom: 4, padding: 4, borderRadius: 14, backgroundColor: '#E5F0E8'},
+  tab: {flex: 1, paddingVertical: 10, alignItems: 'center', borderRadius: 10},
+  activeTab: {backgroundColor: colors.primary},
+  tabText: {color: '#35634A', fontWeight: '600'},
+  activeText: {color: '#FFFFFF'},
+  card: {backgroundColor: '#FFFFFF', borderRadius: 18, padding: 16, marginTop: 16, borderWidth: 1, borderColor: '#E0EBE3', gap: 8},
+  big: {fontSize: 32, fontWeight: '700', color: '#164C30'},
+  link: {color: colors.primary, fontWeight: '600', paddingVertical: 10, textAlign: 'center'},
+  chart: {flexDirection: 'row', alignItems: 'flex-end', gap: 4},
+  day: {width: 54, alignItems: 'center', paddingVertical: 6, borderRadius: 8},
+  selectedDay: {backgroundColor: '#E5F0E8'},
+  dayText: {fontSize: 10, color: '#35634A', textAlign: 'center'},
+  track: {height: 100, width: 24, backgroundColor: '#EDF3EF', borderRadius: 5, justifyContent: 'flex-end', overflow: 'hidden', marginVertical: 6},
+  bar: {backgroundColor: colors.primary, width: '100%', borderRadius: 5},
 });
 
 export default UsageTestScreen;

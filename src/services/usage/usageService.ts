@@ -3,6 +3,8 @@ import {NativeModules, Platform} from 'react-native';
 
 export type AppUsage = {
   packageName: string;
+  appName?: string;
+  appIcon?: string;
   totalTimeInForeground: number;
   firstTimeStamp: number;
   lastTimeStamp: number;
@@ -42,6 +44,7 @@ const EXCLUDED_PACKAGES = new Set([
  * - filtered
  * - sorted by usage time
  * - limited to meaningful foreground usage
+ * - enriched with application names and icons
  */
 export const getTodayUsage =
   async (): Promise<AppUsage[]> => {
@@ -90,6 +93,19 @@ export const getTodayUsage =
           })
           .map((app: AppUsage) => ({
             packageName: app.packageName,
+
+            appName:
+              typeof app.appName === 'string' &&
+              app.appName.trim().length > 0
+                ? app.appName.trim()
+                : undefined,
+
+            appIcon:
+              typeof app.appIcon === 'string' &&
+              app.appIcon.trim().length > 0
+                ? app.appIcon
+                : undefined,
+
             totalTimeInForeground:
               Number(
                 app.totalTimeInForeground,
