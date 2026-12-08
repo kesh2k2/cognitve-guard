@@ -6,7 +6,8 @@ import type {RootStackParamList} from '../../navigation/types';
 import {getAppAnalytics} from '../../services/usage/appAnalyticsService';
 import type {AppAnalytics, AnalyticsPeriod} from '../../services/usage/appAnalyticsService';
 import colors from '../../theme/colors';
-import SessionIntelligence from './SessionIntelligence';
+import Svg, {Path} from 'react-native-svg';
+import {useIsFocused} from '@react-navigation/native';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'AppAnalytics'>;
 const periods: AnalyticsPeriod[] = ['today', 'week', 'month'];
@@ -23,15 +24,14 @@ function Metric({label, value, detail}: {label: string; value: string; detail: s
 }
 function AppAnalyticsScreen({route, navigation}: Props) {
   const insets = useSafeAreaInsets();
+  const focused = useIsFocused();
   const {packageName, appName, appIcon} = route.params;
   const [iconFailed, setIconFailed] = useState(false);
   useEffect(() => {setIconFailed(false);}, [appIcon]);
   const [period, setPeriod] = useState<AnalyticsPeriod>('week');
   const [data, setData] = useState<AppAnalytics | null>(null);
   const [loading, setLoading] = useState(true);
-  const [sessionRefreshKey, setSessionRefreshKey] = useState(0);
   const [error, setError] = useState(false);
-  const [selected, setSelected] = useState<string | null>(null);
   const sequence = useRef(0);
   const animation = useRef(new Animated.Value(0)).current;
   const load = useCallback(async () => {
@@ -40,8 +40,7 @@ function AppAnalyticsScreen({route, navigation}: Props) {
     try {
       const result = await getAppAnalytics(packageName, period);
       if (id !== sequence.current) return;
-      setData(result); setSelected(null);
-      setSessionRefreshKey(n => n + 1);
+      setData(result);
       animation.setValue(0);
       Animated.timing(animation, {toValue: 1, duration: 450, useNativeDriver: true}).start();
     } catch {
@@ -49,14 +48,13 @@ function AppAnalyticsScreen({route, navigation}: Props) {
     } finally {if (id === sequence.current) setLoading(false);}
   }, [packageName, period, animation]);
   useEffect(() => {
+    if (!focused) return;
     setData(null); void load();
     const sub = AppState.addEventListener('change', state => {if (state === 'active') void load();});
     return () => {sequence.current++; sub.remove(); animation.stopAnimation();};
-  }, [load, animation]);
+  }, [load, animation, focused]);
   const a = data?.period === period && data.packageName === packageName ? data : null;
-  const chosen = a?.daily.find(d => d.date === selected);
   const share = a?.usageSharePercent ?? null;
-  const projected = a?.annualProjectionDays ?? null;
   return <View style={[s.root, {paddingTop: insets.top, paddingBottom: insets.bottom}]}>
       <View style={s.header}>
         <Pressable
@@ -107,13 +105,21 @@ function AppAnalyticsScreen({route, navigation}: Props) {
       {error ? <View style={s.card}><Text style={s.title}>Unable to load analytics</Text><Text style={s.muted}>Check Usage Access and try again.</Text><Pressable onPress={load} style={s.retry}><Text style={s.white}>Try again</Text></Pressable></View> : !a ? <View style={s.card}><ActivityIndicator color={green}/><Text style={s.muted}>Loading recorded usage…</Text></View> : <Animated.View style={{opacity: animation, transform: [{translateY: animation.interpolate({inputRange:[0,1],outputRange:[8,0]})}]}}>
         <View style={s.hero}><Text style={s.heroLabel}>TOTAL TIME INVESTMENT</Text><Text style={s.heroValue}>{duration(a.totalUsageMs)}</Text><Text style={s.heroLabel}>{a.startDate} — {a.endDate}</Text><Text style={s.white}>{share === null ? 'Usage share unavailable' : `${share.toFixed(1)}% of recorded app usage`}</Text>{share !== null && <View style={s.track}><View style={[s.fill,{width: `${Math.max(0,Math.min(100,share))}%` as `${number}%`}]}/></View>}<Text style={s.heroLabel}>{a.recordedDays} of {a.expectedDays} dates with records · Today is partial</Text></View>
         <View style={s.row}><Metric label="Daily average" value={duration(a.averageDailyMs)} detail="Per date with records"/><Metric label="Highest day" value={duration(a.highestDay?.usageMs ?? null)} detail={a.highestDay?.date ?? 'No positive record'}/></View>
-        <View style={s.row}><Metric label="Active days" value={`${a.activeDays} / ${a.recordedDays}`} detail="Among recorded dates"/><Metric label="Usage change" value={a.growthPercent === null ? 'Unavailable' : `${a.growthPercent > 0 ? '+' : ''}${a.growthPercent.toFixed(1)}%`} detail={a.growthPercent === null ? 'Comparable history needed' : `${a.comparisonDays} comparable days; excludes today`}/></View>
-        <View style={s.card}><Text style={s.title}>Your digital rhythm</Text><Text style={s.muted}>Tap a date to explore recorded usage.</Text><View style={s.chart}>{a.daily.map(d => <Pressable key={d.date} accessibilityRole="button" accessibilityLabel={`${d.date}: ${duration(d.usageMs)}`} onPress={() => setSelected(d.date)} accessibilityState={{selected: selected === d.date}} style={s.barSlot}><View style={[s.bar,{height: d.usageMs === null ? 8 : (d.intensity ?? 0)*110, backgroundColor: d.usageMs === null ? '#BFC8C2' : selected === d.date ? green : '#80B99A'}]}/></Pressable>)}</View><View style={s.between}><Text style={s.small}>{a.startDate}</Text><Text style={s.small}>{a.endDate}</Text></View><Text style={s.muted}>{chosen ? `${chosen.date}: ${duration(chosen.usageMs)}${chosen.isToday ? ' (partial)' : ''}` : 'Grey marks indicate missing records; empty bars indicate no recorded use.'}</Text></View>
-        <View style={s.card}><Text style={s.title}>Usage heatmap</Text><Text style={s.muted}>Relative intensity within this period</Text><View style={s.heatmap}>{a.daily.map(d => <Pressable key={d.date} accessibilityRole="button" accessibilityLabel={`${d.date}: ${duration(d.usageMs)}`} onPress={() => setSelected(d.date)} accessibilityState={{selected: selected === d.date}} style={[s.tile,{backgroundColor: d.intensity === null ? '#E1E3E2' : ['#E4F0E8','#C2DFCD','#8DC4A3','#4D9B70',green][Math.ceil(d.intensity*4)],borderColor: selected === d.date ? green : 'transparent'}]}><Text style={[s.tileText,{color: (d.intensity ?? 0) > .5 ? '#FFFFFF' : green}]}>{d.date.slice(-2)}</Text></Pressable>)}</View><Text style={s.small}>{chosen ? `${chosen.date}: ${duration(chosen.usageMs)}` : 'Light to dark: lower to higher · Grey: missing'}</Text></View>
-        <View style={s.card}><Text style={s.muted}>YOUR YEAR IN PERSPECTIVE</Text><Text style={s.big}>{projected === null ? 'Not enough history' : `${projected.toFixed(1)} days`}</Text><Text style={s.muted}>Equivalent full days per year if the last seven completed calendar days' recorded usage rate continues. Not a prediction.</Text>{projected !== null && <View style={s.year}>{Array.from({length:365},(_,i) => <View key={i} style={[s.dot,{backgroundColor: i < Math.round(projected) ? green : pale}]}/>)}</View>}</View>
-        <View style={s.card}><Text style={s.title}>Time in perspective</Text><Text style={s.big}>{a.studySessionEquivalent === null ? 'Unavailable' : a.studySessionEquivalent}</Text><Text style={s.muted}>Equivalent 30-minute study blocks in this period. This is a time comparison, not a judgment about your usage.</Text></View>
-        <SessionIntelligence packageName={packageName} startDate={a.startDate} endDate={a.endDate} refreshKey={sessionRefreshKey}/>
-        <View style={s.card}><Text style={s.title}>Understand your habits</Text>{a.insights.map((insight,i) => <Text key={i} style={s.insight}>{insight}</Text>)}<Text style={s.small}>Dates with records may still be incomplete. No recorded use is not proof of no use.</Text></View>
+        <Text style={[s.title, {marginBottom: 12}]}>Explore your activity</Text>
+        {([
+          ['SessionAnalytics', 'Session Intelligence', 'Visit frequency, duration and patterns', 'M12 3v9h9 M21 12a9 9 0 1 1-9-9'],
+          ['HourlyAnalytics', 'Hourly Intelligence', 'Busiest hours and daily activity', 'M4 20V12 M10 20V5 M16 20V9 M22 20V3'],
+          ['NightTimeAnalytics', 'Night-time Intelligence', 'Late-night usage and evening habits', 'M20.9 13.35A9 9 0 0 1 10.65 3.1 9 9 0 1 0 20.9 13.35Z'],
+          ['UsageHistoryAnalytics', 'Usage History & Trends', 'Daily charts, heatmaps and projections', 'M3 3v18h18 M6 15l5-5 4 3 6-8'],
+        ] as const).map(([name, title, description, symbol]) => (
+          <Pressable key={name} accessibilityRole="button" accessibilityLabel={title}
+            onPress={() => navigation.navigate(name, {packageName, appName, appIcon, startDate: a.startDate, endDate: a.endDate, period})}
+            style={({pressed}) => [s.card, {flexDirection: 'row', alignItems: 'center', padding: 14, opacity: pressed ? 0.7 : 1}]}>
+            <View style={{width: 40, height: 40, borderRadius: 12, backgroundColor: pale, alignItems: 'center', justifyContent: 'center'}}><Svg width={23} height={23} viewBox="0 0 24 24"><Path d={symbol} stroke={green} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" fill="none"/></Svg></View>
+            <View style={s.flex}><Text style={{fontSize: 15, fontWeight: '700', color: colors.textPrimary}}>{title}</Text><Text style={s.small}>{description}</Text></View>
+            <View style={[s.arrow, {transform: [{rotate: '225deg'}], marginLeft: 0, marginRight: 4}]}/>
+          </Pressable>
+        ))}
       </Animated.View>}
       <Text style={s.footer}>Analytics calculated locally on your device.</Text>
     </ScrollView>

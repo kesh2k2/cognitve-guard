@@ -1,12 +1,30 @@
+
+export type AppAnalyticsParams = {
+  packageName: string;
+  appName: string;
+  appIcon?: string;
+};
+
+export type DetailedAnalyticsParams =
+  AppAnalyticsParams & {
+    startDate: string;
+    endDate: string;
+    period: 'today' | 'week' | 'month';
+  };
+
 export type RootStackParamList = {
   Auth: undefined;
   Main: undefined;
 
-  AppAnalytics: {
-    packageName: string;
-    appName: string;
-    appIcon?: string;
-  };
+  AppAnalytics: AppAnalyticsParams;
+
+  SessionAnalytics: DetailedAnalyticsParams;
+
+  HourlyAnalytics: DetailedAnalyticsParams;
+
+  NightTimeAnalytics: DetailedAnalyticsParams;
+
+  UsageHistoryAnalytics: DetailedAnalyticsParams;
 };
 
 export type AuthStackParamList = {

@@ -1,13 +1,18 @@
 import React, {useEffect, useState} from 'react';
 import {ActivityIndicator, AppState, Pressable, StyleSheet, Text, View} from 'react-native';
 import {useIsFocused} from '@react-navigation/native';
-import HourlyUsageIntelligence from './HourlyUsageIntelligence';
 import Svg, {Circle} from 'react-native-svg';
 import {getAppSessionAnalytics} from '../../services/usage/sessionAnalyticsService';
 import type {SessionAnalytics} from '../../services/usage/sessionAnalyticsService';
 import colors from '../../theme/colors';
 
-type Props = {packageName: string; startDate: string; endDate: string; refreshKey: number};
+type Props = {
+  packageName: string;
+  startDate: string;
+  endDate: string;
+  refreshKey: number;
+  onRefreshComplete?: () => void;
+};
 const green = '#145C3C';
 const shades = ['#176B43', '#56A67A', '#9BCDB0', '#D4E8DB'];
 const labels = ['Quick visits', 'Regular visits', 'Longer visits', 'Long visits'];
@@ -19,7 +24,13 @@ function duration(ms: number): string {
   return [h ? `${h}h` : '', m ? `${m}m` : '', s ? `${s}s` : ''].filter(Boolean).join(' ') || '0s';
 }
 const time = (ms: number) => new Date(ms).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit'});
-export default function SessionIntelligence({packageName,startDate,endDate,refreshKey}: Props) {
+export default function SessionIntelligence({
+  packageName,
+  startDate,
+  endDate,
+  refreshKey,
+  onRefreshComplete,
+}: Props) {
   const focused = useIsFocused();
   const key = JSON.stringify([packageName,startDate,endDate]);
   const [retry,setRetry] = useState(0);
@@ -39,13 +50,28 @@ export default function SessionIntelligence({packageName,startDate,endDate,refre
         const data=await getAppSessionAnalytics(packageName,startDate,endDate);
         if(alive){setResult({key,data,updated:Date.now()});setError(null);}
       } catch {if(alive)setError(key);}
-      finally {running=false;}
+      finally {
+        running = false;
+
+        if (alive) {
+          onRefreshComplete?.();
+        }
+      }
     };
     void load();
     const timer=setInterval(()=>{void load();},5000);
     const sub=AppState.addEventListener('change',state=>{if(state==='active')void load();});
     return ()=>{alive=false;clearInterval(timer);sub.remove();};
-  },[focused,key,packageName,startDate,endDate,refreshKey,retry]);
+  }, [
+    focused,
+    key,
+    packageName,
+    startDate,
+    endDate,
+    refreshKey,
+    retry,
+    onRefreshComplete,
+  ]);
   const current=result?.key===key?result:null;
   const a=current?.data;
   const buckets=a?[a.distribution.short,a.distribution.medium,a.distribution.extended,a.distribution.long]:[];
@@ -75,7 +101,6 @@ export default function SessionIntelligence({packageName,startDate,endDate,refre
       <Text style={s.heading}>Visits by day</Text>
       <View style={s.chart}>{a.dailyAnalytics.map(d=><Pressable key={d.date} accessibilityRole="button" accessibilityLabel={`${d.date}: ${d.sessionCount} visits`} onPress={()=>{setDay(v=>v===d.date?null:d.date);setLimit(5);}} style={s.slot}><View style={[s.bar,{height:d.hasRecordedSessions?Math.max(2,d.sessionCount/peak*85):4,backgroundColor:!d.hasRecordedSessions?'#BFC8C2':day===d.date?green:'#80B99A'}]}/></Pressable>)}</View>
       <Text style={s.muted}>{chosen?`${chosen.date}: ${chosen.sessionCount} visits started · ${duration(chosen.totalDurationMs)} recorded`:'Tap a day to filter recent visits. Grey means no records.'}</Text>
-      <HourlyUsageIntelligence analytics={a} />
       <Text style={s.heading}>Recent visits</Text>
       <Text style={s.muted}>Start and end times are limited to the selected period. Gaps do not necessarily mean your screen was off.</Text>
       {visits.slice(0,limit).map(r=><View key={`${r.startTimestamp}-${r.endTimestamp}`} style={s.visit}><View style={{flex:1,gap:3}}><Text style={s.heading}>{new Date(r.startTimestamp).toLocaleDateString()}</Text><Text style={s.muted}>{time(r.startTimestamp)} – {time(r.endTimestamp)}</Text></View><Text style={s.heading}>{duration(r.durationMs)}</Text></View>)}

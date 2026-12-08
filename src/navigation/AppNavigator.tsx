@@ -1,16 +1,28 @@
 
 import React from 'react';
 
-import {NavigationContainer} from '@react-navigation/native';
+import {
+  NavigationContainer,
+} from '@react-navigation/native';
 
-import {createNativeStackNavigator} from '@react-navigation/native-stack';
+import {
+  createNativeStackNavigator,
+} from '@react-navigation/native-stack';
 
 import AuthNavigator from './AuthNavigator';
 import MainTabNavigator from './MainTabNavigator';
 
 import AppAnalyticsScreen from '../screens/usage/AppAnalyticsScreen';
 
-import {RootStackParamList} from './types';
+import SessionAnalyticsScreen from '../screens/usage/SessionAnalyticsScreen';
+
+import HourlyAnalyticsScreen from '../screens/usage/HourlyAnalyticsScreen';
+
+import NightTimeAnalyticsScreen from '../screens/usage/NightTimeAnalyticsScreen';
+
+import type {
+  RootStackParamList,
+} from './types';
 
 const Stack =
   createNativeStackNavigator<RootStackParamList>();
@@ -38,6 +50,33 @@ function AppNavigator() {
         <Stack.Screen
           name="AppAnalytics"
           component={AppAnalyticsScreen}
+          options={{
+            animation: 'slide_from_right',
+            gestureEnabled: true,
+          }}
+        />
+
+        <Stack.Screen
+          name="SessionAnalytics"
+          component={SessionAnalyticsScreen}
+          options={{
+            animation: 'slide_from_right',
+            gestureEnabled: true,
+          }}
+        />
+
+        <Stack.Screen
+          name="HourlyAnalytics"
+          component={HourlyAnalyticsScreen}
+          options={{
+            animation: 'slide_from_right',
+            gestureEnabled: true,
+          }}
+        />
+
+        <Stack.Screen
+          name="NightTimeAnalytics"
+          component={NightTimeAnalyticsScreen}
           options={{
             animation: 'slide_from_right',
             gestureEnabled: true,
