@@ -6,6 +6,7 @@ import type {RootStackParamList} from '../../navigation/types';
 import {getAppAnalytics} from '../../services/usage/appAnalyticsService';
 import type {AppAnalytics, AnalyticsPeriod} from '../../services/usage/appAnalyticsService';
 import colors from '../../theme/colors';
+import SessionIntelligence from './SessionIntelligence';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'AppAnalytics'>;
 const periods: AnalyticsPeriod[] = ['today', 'week', 'month'];
@@ -28,6 +29,7 @@ function AppAnalyticsScreen({route, navigation}: Props) {
   const [period, setPeriod] = useState<AnalyticsPeriod>('week');
   const [data, setData] = useState<AppAnalytics | null>(null);
   const [loading, setLoading] = useState(true);
+  const [sessionRefreshKey, setSessionRefreshKey] = useState(0);
   const [error, setError] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const sequence = useRef(0);
@@ -39,6 +41,7 @@ function AppAnalyticsScreen({route, navigation}: Props) {
       const result = await getAppAnalytics(packageName, period);
       if (id !== sequence.current) return;
       setData(result); setSelected(null);
+      setSessionRefreshKey(n => n + 1);
       animation.setValue(0);
       Animated.timing(animation, {toValue: 1, duration: 450, useNativeDriver: true}).start();
     } catch {
@@ -109,6 +112,7 @@ function AppAnalyticsScreen({route, navigation}: Props) {
         <View style={s.card}><Text style={s.title}>Usage heatmap</Text><Text style={s.muted}>Relative intensity within this period</Text><View style={s.heatmap}>{a.daily.map(d => <Pressable key={d.date} accessibilityRole="button" accessibilityLabel={`${d.date}: ${duration(d.usageMs)}`} onPress={() => setSelected(d.date)} accessibilityState={{selected: selected === d.date}} style={[s.tile,{backgroundColor: d.intensity === null ? '#E1E3E2' : ['#E4F0E8','#C2DFCD','#8DC4A3','#4D9B70',green][Math.ceil(d.intensity*4)],borderColor: selected === d.date ? green : 'transparent'}]}><Text style={[s.tileText,{color: (d.intensity ?? 0) > .5 ? '#FFFFFF' : green}]}>{d.date.slice(-2)}</Text></Pressable>)}</View><Text style={s.small}>{chosen ? `${chosen.date}: ${duration(chosen.usageMs)}` : 'Light to dark: lower to higher · Grey: missing'}</Text></View>
         <View style={s.card}><Text style={s.muted}>YOUR YEAR IN PERSPECTIVE</Text><Text style={s.big}>{projected === null ? 'Not enough history' : `${projected.toFixed(1)} days`}</Text><Text style={s.muted}>Equivalent full days per year if the last seven completed calendar days' recorded usage rate continues. Not a prediction.</Text>{projected !== null && <View style={s.year}>{Array.from({length:365},(_,i) => <View key={i} style={[s.dot,{backgroundColor: i < Math.round(projected) ? green : pale}]}/>)}</View>}</View>
         <View style={s.card}><Text style={s.title}>Time in perspective</Text><Text style={s.big}>{a.studySessionEquivalent === null ? 'Unavailable' : a.studySessionEquivalent}</Text><Text style={s.muted}>Equivalent 30-minute study blocks in this period. This is a time comparison, not a judgment about your usage.</Text></View>
+        <SessionIntelligence packageName={packageName} startDate={a.startDate} endDate={a.endDate} refreshKey={sessionRefreshKey}/>
         <View style={s.card}><Text style={s.title}>Understand your habits</Text>{a.insights.map((insight,i) => <Text key={i} style={s.insight}>{insight}</Text>)}<Text style={s.small}>Dates with records may still be incomplete. No recorded use is not proof of no use.</Text></View>
       </Animated.View>}
       <Text style={s.footer}>Analytics calculated locally on your device.</Text>

@@ -33,6 +33,65 @@ class UsageStatsModule(
     private var lastRecoveryDate: String? = null
     private var recoveryRunning = false
 
+    private val sessionRepository by lazy {
+        com.cognitiveguard.database.SessionRepository(reactApplicationContext)
+    }
+    private val sessionEngine = SessionTrackingEngine()
+    private val sessionScanLock = Any()
+    private var sessionScanRunning = false
+    private var lastSessionScan = -1L
+    // Accessed only on the single history executor.
+    private var lastSessionRecoveryDate: String? = null
+
+    private fun refreshSessionsOnWorker() {
+        check(usageAccessGranted()) { "Usage Access required" }
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (lastSessionScan >= 0L && now - lastSessionScan < 15000L) return
+        val today = java.util.Calendar.getInstance()
+        val end = today.timeInMillis
+        val date = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+            timeZone = today.timeZone
+        }.format(today.time)
+        val recoverHistory = lastSessionRecoveryDate != date
+        val start = (today.clone() as java.util.Calendar).apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+            // Extra day supplies context for sessions crossing midnight.
+            add(java.util.Calendar.DAY_OF_YEAR, if (recoverHistory) -8 else -2)
+        }
+        val cutoff = (today.clone() as java.util.Calendar).apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+            add(java.util.Calendar.DAY_OF_YEAR, if (recoverHistory) -7 else -1)
+        }.timeInMillis
+        val manager = reactApplicationContext.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+        val sessions = sessionEngine.detect(manager, start.timeInMillis, end,
+            getExcludedSystemPackages() + historyExcludedPackages, start.timeZone)
+            .filter { it.endTimestamp > cutoff }
+        if (usageAccessGranted()) {
+            sessionRepository.saveSessions(sessions)
+            if (recoverHistory) lastSessionRecoveryDate = date
+        }
+        check(usageAccessGranted()) { "Usage Access required" }
+        lastSessionScan = android.os.SystemClock.elapsedRealtime()
+    }
+
+    private fun scheduleSessionScan() {
+        synchronized(sessionScanLock) {
+            if (sessionScanRunning) return
+            sessionScanRunning = true
+        }
+        historyExecutor.execute {
+            try { refreshSessionsOnWorker() }
+            catch (error: Exception) { Log.w("CognitiveGuard", "Local session scan failed") }
+            finally { synchronized(sessionScanLock) { sessionScanRunning = false } }
+        }
+    }
+
     private val usageRepository by lazy { UsageRepository(reactApplicationContext) }
 
     private val historyExcludedPackages = setOf(
@@ -691,6 +750,7 @@ class UsageStatsModule(
             }
 
             scheduleHistoricalRecovery(calendar, usageDate)
+            scheduleSessionScan()
             promise.resolve(result)
 
         } catch (error: Exception) {
@@ -783,6 +843,171 @@ class UsageStatsModule(
             row.putInt("appCount", daily.size)
             result.pushMap(row)
         }
+        result
+    }
+
+    // Convert local session records into React Native data.
+    private fun sessionRows(
+        records: List<com.cognitiveguard.database.AppUsageSession>
+    ): WritableArray {
+
+        val result = Arguments.createArray()
+
+        for (record in records) {
+            val row = Arguments.createMap()
+
+            row.putString(
+                "packageName",
+                record.packageName
+            )
+
+            row.putString(
+                "usageDate",
+                record.usageDate
+            )
+
+            row.putDouble(
+                "startTimestamp",
+                record.startTimestamp.toDouble()
+            )
+
+            row.putDouble(
+                "endTimestamp",
+                record.endTimestamp.toDouble()
+            )
+
+            row.putDouble(
+                "durationMs",
+                record.durationMs.toDouble()
+            )
+
+            result.pushMap(row)
+        }
+
+        return result
+    }
+
+    // Retrieve sessions for a selected date.
+    @ReactMethod
+    fun getDailySessions(
+        date: String,
+        promise: Promise
+    ) = readHistory(promise) {
+
+        validateHistoryRange(date, date)
+        refreshSessionsOnWorker()
+
+        sessionRows(
+            sessionRepository.getDailySessions(date)
+        )
+    }
+
+    // Retrieve sessions within a date range.
+    @ReactMethod
+    fun getUsageSessions(
+        startDate: String,
+        endDate: String,
+        promise: Promise
+    ) = readHistory(promise) {
+
+        validateHistoryRange(startDate, endDate)
+        refreshSessionsOnWorker()
+
+        sessionRows(
+            sessionRepository.getSessions(
+                startDate,
+                endDate
+            )
+        )
+    }
+
+    // Retrieve sessions for an individual application.
+    @ReactMethod
+    fun getAppSessions(
+        packageName: String,
+        startDate: String,
+        endDate: String,
+        promise: Promise
+    ) = readHistory(promise) {
+
+        require(packageName.isNotBlank())
+
+        validateHistoryRange(startDate, endDate)
+        refreshSessionsOnWorker()
+
+        sessionRows(
+            sessionRepository.getAppSessions(
+                packageName,
+                startDate,
+                endDate
+            )
+        )
+    }
+
+    // Calculate application-specific session statistics.
+    @ReactMethod
+    fun getAppSessionSummary(
+        packageName: String,
+        startDate: String,
+        endDate: String,
+        promise: Promise
+    ) = readHistory(promise) {
+
+        require(packageName.isNotBlank())
+
+        validateHistoryRange(startDate, endDate)
+        refreshSessionsOnWorker()
+
+        val sessions = sessionRepository.getAppSessions(
+            packageName,
+            startDate,
+            endDate
+        )
+
+        val count = sessions.size
+
+        val totalDuration = sessions.sumOf {
+            it.durationMs
+        }
+
+        val averageDuration = if (count > 0) {
+            totalDuration.toDouble() / count
+        } else {
+            0.0
+        }
+
+        val longestDuration = sessions.maxOfOrNull {
+            it.durationMs
+        } ?: 0L
+
+        val result = Arguments.createMap()
+
+        result.putString("packageName", packageName)
+        result.putString("startDate", startDate)
+        result.putString("endDate", endDate)
+
+        result.putInt("sessionCount", count)
+
+        result.putDouble(
+            "totalDurationMs",
+            totalDuration.toDouble()
+        )
+
+        result.putDouble(
+            "averageDurationMs",
+            averageDuration
+        )
+
+        result.putDouble(
+            "longestDurationMs",
+            longestDuration.toDouble()
+        )
+
+        result.putBoolean(
+            "hasRecordedSessions",
+            count > 0
+        )
+
         result
     }
 
