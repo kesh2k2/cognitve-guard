@@ -25,6 +25,8 @@ export type RootStackParamList = {
   NightTimeAnalytics: DetailedAnalyticsParams;
 
   UsageHistoryAnalytics: DetailedAnalyticsParams;
+
+  SessionTimeline: DetailedAnalyticsParams;
 };
 
 export type AuthStackParamList = {
