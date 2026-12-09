@@ -22,6 +22,8 @@ import NightTimeAnalyticsScreen from '../screens/usage/NightTimeAnalyticsScreen'
 
 import UsageHistoryAnalyticsScreen from '../screens/usage/UsageHistoryAnalyticsScreen';
 
+import SessionTimelineScreen from '../screens/usage/SessionTimelineScreen';
+
 import type {
   RootStackParamList,
 } from './types';
@@ -88,6 +90,15 @@ function AppNavigator() {
         <Stack.Screen
           name="UsageHistoryAnalytics"
           component={UsageHistoryAnalyticsScreen}
+          options={{
+            animation: 'slide_from_right',
+            gestureEnabled: true,
+          }}
+        />
+
+        <Stack.Screen
+          name="SessionTimeline"
+          component={SessionTimelineScreen}
           options={{
             animation: 'slide_from_right',
             gestureEnabled: true,

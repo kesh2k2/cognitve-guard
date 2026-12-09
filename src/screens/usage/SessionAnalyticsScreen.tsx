@@ -19,6 +19,12 @@ import type {
   NativeStackScreenProps,
 } from '@react-navigation/native-stack';
 
+import {
+  Svg,
+  Path,
+  Circle,
+} from 'react-native-svg';
+
 import type {
   RootStackParamList,
 } from '../../navigation/types';
@@ -70,9 +76,24 @@ function SessionAnalyticsScreen({
     setRefreshKey(value => value + 1);
   };
 
-  const handleRefreshComplete = React.useCallback(() => {
-    setRefreshing(false);
-  }, []);
+  const handleRefreshComplete =
+    React.useCallback(() => {
+      setRefreshing(false);
+    }, []);
+
+  const openTimeline = () => {
+    navigation.navigate(
+      'SessionTimeline',
+      {
+        packageName,
+        appName,
+        appIcon,
+        startDate,
+        endDate,
+        period,
+      },
+    );
+  };
 
   return (
     <View
@@ -208,6 +229,125 @@ function SessionAnalyticsScreen({
           </Text>
 
         </View>
+
+        {/* Activity timeline navigation */}
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Open activity timeline"
+          accessibilityHint="Explore daily visits and intervals"
+          onPress={openTimeline}
+          style={({pressed}) => [
+            styles.timelineCard,
+            pressed && styles.pressed,
+          ]}>
+
+          <View style={styles.timelineMainRow}>
+
+            <View style={styles.timelineIcon}>
+
+              <Svg
+                width={26}
+                height={26}
+                viewBox="0 0 24 24">
+
+                <Path
+                  d="M5 5v14"
+                  stroke="#B8DFCA"
+                  strokeWidth={1.7}
+                  strokeLinecap="round"
+                  fill="none"
+                />
+
+                {[5, 12, 19].map(y => (
+                  <Circle
+                    key={y}
+                    cx={5}
+                    cy={y}
+                    r={2}
+                    fill="#B8DFCA"
+                  />
+                ))}
+
+                <Path
+                  d="M10 5h10M10 12h7M10 19h10"
+                  stroke="#B8DFCA"
+                  strokeWidth={1.7}
+                  strokeLinecap="round"
+                  fill="none"
+                />
+
+              </Svg>
+
+            </View>
+
+            <View style={styles.timelineContent}>
+
+              <Text style={styles.timelineTitle}>
+                Activity Timeline
+              </Text>
+
+              <Text style={styles.timelineDescription}>
+                Explore your daily visits,
+                intervals and rapid returns.
+              </Text>
+
+            </View>
+
+            <Svg
+              width={18}
+              height={18}
+              viewBox="0 0 24 24">
+
+              <Path
+                d="M9 18l6-6-6-6"
+                stroke="#B8DFCA"
+                strokeWidth={2}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                fill="none"
+              />
+
+            </Svg>
+
+          </View>
+
+          <View style={styles.timelineDivider} />
+
+          <View style={styles.timelineFooter}>
+
+            <Svg
+              width={14}
+              height={14}
+              viewBox="0 0 24 24">
+
+              <Circle
+                cx={12}
+                cy={12}
+                r={9}
+                stroke="#B8DFCA"
+                strokeWidth={1.7}
+                fill="none"
+              />
+
+              <Path
+                d="M12 7v5l3 2"
+                stroke="#B8DFCA"
+                strokeWidth={1.7}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                fill="none"
+              />
+
+            </Svg>
+
+            <Text style={styles.timelineFooterText}>
+              Explore your daily activity
+            </Text>
+
+          </View>
+
+        </Pressable>
 
         {/* Existing session analytics */}
 
@@ -420,6 +560,63 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 21,
     color: colors.textSecondary,
+  },
+
+  timelineCard: {
+    backgroundColor: '#173E35',
+    borderRadius: 20,
+    padding: 18,
+    gap: 14,
+  },
+
+  timelineMainRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+
+  timelineIcon: {
+    width: 46,
+    height: 46,
+    borderRadius: 14,
+    backgroundColor: '#31574D',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  timelineContent: {
+    flex: 1,
+    gap: 6,
+  },
+
+  timelineTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+
+  timelineDescription: {
+    fontSize: 12,
+    lineHeight: 18,
+    color: '#B8DFCA',
+  },
+
+  timelineDivider: {
+    height: 1,
+    backgroundColor: '#31574D',
+  },
+
+  timelineFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+  },
+
+  timelineFooterText: {
+    fontSize: 11,
+    fontWeight: '500',
+    color: '#B8DFCA',
   },
 
   privacyCard: {
