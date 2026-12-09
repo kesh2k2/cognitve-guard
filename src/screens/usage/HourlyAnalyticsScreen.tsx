@@ -43,6 +43,7 @@ import type {
 } from '../../services/usage/sessionAnalyticsService';
 
 import HourlyUsageIntelligence from './HourlyUsageIntelligence';
+import InteractiveHourlyHeatmap from './InteractiveHourlyHeatmap';
 
 import colors from '../../theme/colors';
 
@@ -474,6 +475,12 @@ function HourlyAnalyticsScreen({
           <HourlyUsageIntelligence
             analytics={analytics}
           />
+        )}
+
+        {/* Interactive hourly heatmap */}
+
+        {analytics && (
+          <InteractiveHourlyHeatmap analytics={analytics} />
         )}
 
         {/* Night-time analytics navigation */}
