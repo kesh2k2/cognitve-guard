@@ -1,4 +1,3 @@
-
 import React, {useMemo, useState} from 'react';
 import {
   Pressable,
@@ -47,25 +46,6 @@ export default function HourlyUsageIntelligence({
       : data.peakHour?.hour ?? 0;
 
   const selected = data.hours[selectedHour];
-
-  const nightDuration = data.hours
-    .filter(item => item.isNightTime)
-    .reduce(
-      (total, item) => total + item.durationMs,
-      0,
-    );
-
-  const nightPercentage =
-    data.totalDurationMs > 0
-      ? (nightDuration / data.totalDurationMs) * 100
-      : 0;
-
-  const afterMidnightDuration = data.hours
-    .filter(item => item.hour < 6)
-    .reduce(
-      (total, item) => total + item.durationMs,
-      0,
-    );
 
   const timeGroups = [
     {
@@ -419,65 +399,6 @@ export default function HourlyUsageIntelligence({
             </Text>
           </View>
 
-          <View style={s.nightCard}>
-            <Text style={s.nightEyebrow}>
-              NIGHT-TIME ACTIVITY
-            </Text>
-
-            <Text style={s.nightTitle}>
-              How much do you use this app at night?
-            </Text>
-
-            <Text style={s.nightValue}>
-              {formatHourlyDuration(nightDuration)}
-            </Text>
-
-            <Text style={s.nightMuted}>
-              Recorded between 10 PM and 6 AM
-            </Text>
-
-            <View style={s.nightTrack}>
-              <View
-                style={[
-                  s.nightFill,
-                  {
-                    width:
-                      `${nightPercentage}%` as `${number}%`,
-                  },
-                ]}
-              />
-            </View>
-
-            <Text style={s.nightText}>
-              {nightPercentage.toFixed(1)}% of your
-              total recorded usage
-            </Text>
-
-            <View style={s.nightDivider} />
-
-            <Text style={s.nightMuted}>
-              AFTER MIDNIGHT
-            </Text>
-
-            <Text style={s.nightSecondaryValue}>
-              {formatHourlyDuration(
-                afterMidnightDuration,
-              )}
-            </Text>
-
-            <Text style={s.nightMuted}>
-              Between 12 AM and 6 AM
-            </Text>
-
-            <View style={s.nightDivider} />
-
-            <Text style={s.nightText}>
-              {nightDuration > 0
-                ? 'If this usage overlaps with your intended sleep time, consider setting a personal bedtime routine.'
-                : 'No night-time usage was recorded for this period. Records may still be incomplete.'}
-            </Text>
-          </View>
-
           <Text style={s.heading}>
             Understand your routine
           </Text>
@@ -677,66 +598,5 @@ const s = StyleSheet.create({
     gap: 7,
   },
 
-  nightCard: {
-    backgroundColor: '#173E35',
-    borderRadius: 20,
-    padding: 18,
-    gap: 12,
-  },
 
-  nightEyebrow: {
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 1.2,
-    color: '#A9D5C0',
-  },
-
-  nightTitle: {
-    fontSize: 18,
-    fontWeight: '600',
-    color: '#FFFFFF',
-    lineHeight: 26,
-  },
-
-  nightValue: {
-    fontSize: 32,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-
-  nightSecondaryValue: {
-    fontSize: 23,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-
-  nightMuted: {
-    fontSize: 12,
-    lineHeight: 19,
-    color: '#BBD9CA',
-  },
-
-  nightText: {
-    fontSize: 13,
-    lineHeight: 21,
-    color: '#E4F2EA',
-  },
-
-  nightTrack: {
-    height: 8,
-    backgroundColor: '#FFFFFF25',
-    borderRadius: 5,
-    overflow: 'hidden',
-  },
-
-  nightFill: {
-    height: 8,
-    borderRadius: 5,
-    backgroundColor: '#9BCDB0',
-  },
-
-  nightDivider: {
-    height: 1,
-    backgroundColor: '#FFFFFF25',
-  },
 });
