@@ -23,6 +23,7 @@ import {useFocusEffect, useNavigation} from '@react-navigation/native';
 import type {NativeStackNavigationProp} from '@react-navigation/native-stack';
 import type {RootStackParamList} from '../../navigation/types';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import Svg, {Path} from 'react-native-svg';
 
 
 import {
@@ -1735,13 +1736,151 @@ function HistoryView({period}: {period: HistoryPeriod}) {
 
 function UsageTestScreen() {
   const insets = useSafeAreaInsets();
-  const [period, setPeriod] = useState<'Today' | HistoryPeriod>('Today');
-  return <View style={[styles.container, {paddingTop: insets.top}]}>
-    <View style={historyStyles.tabs}>
-      {(['Today', 'Week', 'Month'] as const).map(item => <Pressable key={item} accessibilityRole="button" accessibilityState={{selected: period === item}} onPress={() => setPeriod(item)} style={[historyStyles.tab, period === item && historyStyles.activeTab]}><Text style={[historyStyles.tabText, period === item && historyStyles.activeText]}>{item}</Text></Pressable>)}
+
+  const navigation =
+    useNavigation<
+      NativeStackNavigationProp<RootStackParamList>
+    >();
+
+  const [period, setPeriod] =
+    useState<'Today' | HistoryPeriod>('Today');
+
+  const openBehaviourIntelligence = () => {
+    navigation.navigate(
+      'BehaviourIntelligence',
+      {
+        scope: 'overall',
+        period:
+          period === 'Today'
+            ? 'today'
+            : period === 'Week'
+              ? 'week'
+              : 'month',
+      },
+    );
+  };
+
+  return (
+    <View
+      style={[
+        styles.container,
+        {paddingTop: insets.top},
+      ]}>
+
+      {/* Existing period selector */}
+
+      <View style={historyStyles.tabs}>
+
+        {(['Today', 'Week', 'Month'] as const).map(
+          item => (
+            <Pressable
+              key={item}
+              accessibilityRole="button"
+              accessibilityState={{
+                selected: period === item,
+              }}
+              onPress={() => setPeriod(item)}
+              style={[
+                historyStyles.tab,
+                period === item &&
+                  historyStyles.activeTab,
+              ]}>
+
+              <Text
+                style={[
+                  historyStyles.tabText,
+                  period === item &&
+                    historyStyles.activeText,
+                ]}>
+                {item}
+              </Text>
+
+            </Pressable>
+          ),
+        )}
+
+      </View>
+
+      {/* Overall Behaviour Intelligence */}
+
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Overall Behaviour Intelligence"
+        accessibilityHint="Explore behavioural patterns across all recorded applications"
+        onPress={openBehaviourIntelligence}
+        style={({pressed}) => [
+          behaviourEntryStyles.card,
+          pressed &&
+            behaviourEntryStyles.pressed,
+        ]}>
+
+        <View style={behaviourEntryStyles.icon}>
+
+          <Svg
+            width={25}
+            height={25}
+            viewBox="0 0 24 24">
+
+            <Path
+              d="M2 12h5l3-8 4 16 3-8h5"
+              stroke="#B8DFCA"
+              strokeWidth={1.8}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              fill="none"
+            />
+
+          </Svg>
+
+        </View>
+
+        <View style={behaviourEntryStyles.content}>
+
+          <Text style={behaviourEntryStyles.label}>
+            ADVANCED ANALYTICS
+          </Text>
+
+          <Text style={behaviourEntryStyles.title}>
+            Behaviour Intelligence
+          </Text>
+
+          <Text style={behaviourEntryStyles.description}>
+            Understand your digital behaviour.
+          </Text>
+
+        </View>
+
+        <Svg
+          width={20}
+          height={20}
+          viewBox="0 0 24 24">
+
+          <Path
+            d="M5 12h14M12 5l7 7-7 7"
+            stroke="#B8DFCA"
+            strokeWidth={1.8}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            fill="none"
+          />
+
+        </Svg>
+
+      </Pressable>
+
+      {/* Existing usage content */}
+
+      {period === 'Today' ? (
+        <TodayUsageScreen />
+      ) : (
+        <HistoryView
+          key={period}
+          period={period}
+        />
+      )}
+
     </View>
-    {period === 'Today' ? <TodayUsageScreen /> : <HistoryView key={period} period={period} />}
-  </View>;
+  );
 }
 
 const historyStyles = StyleSheet.create({
@@ -1759,6 +1898,58 @@ const historyStyles = StyleSheet.create({
   dayText: {fontSize: 10, color: '#35634A', textAlign: 'center'},
   track: {height: 100, width: 24, backgroundColor: '#EDF3EF', borderRadius: 5, justifyContent: 'flex-end', overflow: 'hidden', marginVertical: 6},
   bar: {backgroundColor: colors.primary, width: '100%', borderRadius: 5},
+});
+
+const behaviourEntryStyles = StyleSheet.create({
+  card: {
+    marginHorizontal: 20,
+    marginTop: 12,
+    marginBottom: 2,
+    padding: 15,
+    borderRadius: 18,
+    backgroundColor: '#173E35',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+
+  pressed: {
+    opacity: 0.85,
+    transform: [{scale: 0.98}],
+  },
+
+  icon: {
+    width: 44,
+    height: 44,
+    borderRadius: 13,
+    backgroundColor: '#365F50',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  content: {
+    flex: 1,
+    gap: 4,
+  },
+
+  label: {
+    fontSize: 8,
+    fontWeight: '700',
+    letterSpacing: 1,
+    color: '#B8DFCA',
+  },
+
+  title: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+
+  description: {
+    fontSize: 10,
+    lineHeight: 16,
+    color: '#D5E9DB',
+  },
 });
 
 export default UsageTestScreen;
