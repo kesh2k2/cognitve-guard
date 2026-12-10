@@ -48,10 +48,29 @@ function AppAnalyticsScreen({route, navigation}: Props) {
     } finally {if (id === sequence.current) setLoading(false);}
   }, [packageName, period, animation]);
   useEffect(() => {
-    if (!focused) return;
-    setData(null); void load();
-    const sub = AppState.addEventListener('change', state => {if (state === 'active') void load();});
-    return () => {sequence.current++; sub.remove(); animation.stopAnimation();};
+    if (!focused) {
+      return;
+    }
+
+    const requestSequence = sequence;
+
+    setData(null);
+    load();
+
+    const sub = AppState.addEventListener(
+      'change',
+      state => {
+        if (state === 'active') {
+          load();
+        }
+      },
+    );
+
+    return () => {
+      requestSequence.current++;
+      sub.remove();
+      animation.stopAnimation();
+    };
   }, [load, animation, focused]);
   const a = data?.period === period && data.packageName === packageName ? data : null;
   const share = a?.usageSharePercent ?? null;
@@ -120,6 +139,93 @@ function AppAnalyticsScreen({route, navigation}: Props) {
             <View style={[s.arrow, {transform: [{rotate: '225deg'}], marginLeft: 0, marginRight: 4}]}/>
           </Pressable>
         ))}
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Behaviour Intelligence"
+          accessibilityHint={`Explore behavioural patterns for ${appName}`}
+          onPress={() =>
+            navigation.navigate(
+              'BehaviourIntelligence',
+              {
+                scope: 'application',
+                packageName,
+                appName,
+                appIcon: iconFailed
+                  ? undefined
+                  : appIcon,
+                period,
+              },
+            )
+          }
+          style={({pressed}) => [
+            s.card,
+            {
+              flexDirection: 'row',
+              alignItems: 'center',
+              padding: 14,
+              opacity: pressed ? 0.7 : 1,
+            },
+          ]}>
+
+          <View
+            style={{
+              width: 40,
+              height: 40,
+              borderRadius: 12,
+              backgroundColor: pale,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}>
+
+            <Svg
+              width={23}
+              height={23}
+              viewBox="0 0 24 24">
+
+              <Path
+                d="M2 12h5l3-8 4 16 3-8h5"
+                stroke={green}
+                strokeWidth={1.8}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                fill="none"
+              />
+
+            </Svg>
+
+          </View>
+
+          <View style={s.flex}>
+
+            <Text
+              style={{
+                fontSize: 15,
+                fontWeight: '700',
+                color: colors.textPrimary,
+              }}>
+              Behaviour Intelligence
+            </Text>
+
+            <Text style={s.small}>
+              Behaviour patterns, personal trends
+              and intelligent insights
+            </Text>
+
+          </View>
+
+          <View
+            style={[
+              s.arrow,
+              {
+                transform: [{rotate: '225deg'}],
+                marginLeft: 0,
+                marginRight: 4,
+              },
+            ]}
+          />
+
+        </Pressable>
       </Animated.View>}
       <Text style={s.footer}>Analytics calculated locally on your device.</Text>
     </ScrollView>

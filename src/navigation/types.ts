@@ -12,6 +12,16 @@ export type DetailedAnalyticsParams =
     period: 'today' | 'week' | 'month';
   };
 
+export type BehaviourIntelligenceParams =
+  | {
+      scope: 'overall';
+      period?: 'today' | 'week' | 'month';
+    }
+  | (AppAnalyticsParams & {
+      scope: 'application';
+      period?: 'today' | 'week' | 'month';
+    });
+
 export type RootStackParamList = {
   Auth: undefined;
   Main: undefined;
@@ -27,6 +37,7 @@ export type RootStackParamList = {
   UsageHistoryAnalytics: DetailedAnalyticsParams;
 
   SessionTimeline: DetailedAnalyticsParams;
+  BehaviourIntelligence: BehaviourIntelligenceParams;
 };
 
 export type AuthStackParamList = {
