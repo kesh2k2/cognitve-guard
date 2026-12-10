@@ -24,6 +24,7 @@ import UsageHistoryAnalyticsScreen from '../screens/usage/UsageHistoryAnalyticsS
 
 import SessionTimelineScreen from '../screens/usage/SessionTimelineScreen';
 import BehaviourIntelligenceScreen from '../screens/usage/BehaviourIntelligenceScreen';
+import ContentConsentScreen from '../screens/content/ContentConsentScreen';
 
 import type {
   RootStackParamList,
@@ -109,6 +110,15 @@ function AppNavigator() {
         <Stack.Screen
           name="BehaviourIntelligence"
           component={BehaviourIntelligenceScreen}
+          options={{
+            animation: 'slide_from_right',
+            gestureEnabled: true,
+          }}
+        />
+
+        <Stack.Screen
+          name="ContentConsent"
+          component={ContentConsentScreen}
           options={{
             animation: 'slide_from_right',
             gestureEnabled: true,
