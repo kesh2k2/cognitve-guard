@@ -126,3 +126,26 @@ test('an older native bridge uses a permission-checked attributed estimate', asy
     delete native.hasUsageAccess;
   }
 });
+
+test('polling asks Android to omit known icon payloads and restores the cached icons', async () => {
+  const app = {
+    packageName: 'com.example',
+    totalTimeInForeground: 2_000, firstTimeStamp: 1_000, lastTimeStamp: 3_000,
+    completedMs: 2_000, provisionalMs: 0,
+  };
+  const cached = new Map([[app.packageName, 'data:image/png;base64,fixture']]);
+  native.getTodayUsageSnapshotWithKnownIcons = jest.fn().mockResolvedValue({
+    coverage: 'observed', apps: [app], elapsedActiveMs: 2_000, appAttributedMs: 2_000, hasOverlap: false,
+  });
+  try {
+    await expect(getTodayUsageSnapshot(cached)).resolves.toMatchObject({
+      apps: [{...app, appIcon: cached.get(app.packageName)}],
+    });
+    expect(native.getTodayUsageSnapshotWithKnownIcons).toHaveBeenCalledWith([app.packageName]);
+    expect(native.getTodayUsageSnapshot).not.toHaveBeenCalled();
+    await getTodayUsageSnapshot();
+    expect(native.getTodayUsageSnapshotWithKnownIcons).toHaveBeenLastCalledWith([]);
+  } finally {
+    delete native.getTodayUsageSnapshotWithKnownIcons;
+  }
+});

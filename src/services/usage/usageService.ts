@@ -99,7 +99,7 @@ function isSnapshotApp(value: unknown): value is AppUsage {
 }
 
 /** Read today's coverage and usage from the same event snapshot. */
-export async function getTodayUsageSnapshot(): Promise<UsageSnapshot> {
+export async function getTodayUsageSnapshot(knownIcons?: ReadonlyMap<string, string>): Promise<UsageSnapshot> {
   const unavailable: UsageSnapshot = {
     status: 'unavailable', apps: [], appAttributedMs: 0, elapsedActiveMs: 0, hasOverlap: false,
   };
@@ -107,7 +107,8 @@ export async function getTodayUsageSnapshot(): Promise<UsageSnapshot> {
     return unavailable;
   }
   try {
-    if (typeof UsageStatsModule.getTodayUsageSnapshot !== 'function') {
+    const supportsIconReuse = typeof UsageStatsModule.getTodayUsageSnapshotWithKnownIcons === 'function';
+    if (!supportsIconReuse && typeof UsageStatsModule.getTodayUsageSnapshot !== 'function') {
       if (typeof UsageStatsModule.getTodayUsage !== 'function' ||
           typeof UsageStatsModule.hasUsageAccess !== 'function') return unavailable;
       if (await UsageStatsModule.hasUsageAccess() !== true) return {status: 'permission-denied'};
@@ -122,7 +123,10 @@ export async function getTodayUsageSnapshot(): Promise<UsageSnapshot> {
         source: 'legacy-live-estimate',
       };
     }
-    const result = await UsageStatsModule.getTodayUsageSnapshot();
+    const knownPackages = supportsIconReuse && knownIcons ? Array.from(knownIcons.keys()).slice(0, 128) : [];
+    const result = supportsIconReuse
+      ? await UsageStatsModule.getTodayUsageSnapshotWithKnownIcons(knownPackages)
+      : await UsageStatsModule.getTodayUsageSnapshot();
     const status = result?.coverage;
     if (
       (status !== 'observed' && status !== 'partial' && status !== 'unavailable') ||
@@ -136,9 +140,13 @@ export async function getTodayUsageSnapshot(): Promise<UsageSnapshot> {
     ) {
       return {status: 'error'};
     }
+    const returnedIcons = new Set(knownPackages);
+    const apps = cleanUsage(result.apps).map(app => returnedIcons.has(app.packageName) && !app.appIcon
+      ? {...app, appIcon: knownIcons?.get(app.packageName)}
+      : app);
     return {
       status,
-      apps: cleanUsage(result.apps),
+      apps,
       appAttributedMs: result.appAttributedMs,
       elapsedActiveMs: result.elapsedActiveMs,
       hasOverlap: result.hasOverlap,

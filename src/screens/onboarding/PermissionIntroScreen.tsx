@@ -19,6 +19,8 @@ import {
 } from '../../services/permissions/permissionService';
 import {usePermissions} from '../../services/permissions/PermissionProvider';
 import type {PermissionStatus} from '../../services/permissions/permissionStatus';
+import {configureUsageHistory} from '../../services/usage/usageHistoryControlService';
+import type {HistoricalImportChoice} from '../../services/usage/usageHistoryControlService';
 
 import colors from '../../theme/colors';
 import typography from '../../theme/typography';
@@ -29,6 +31,10 @@ type PermissionIntroScreenProps = {
 };
 
 type PendingAction = keyof PermissionStatus | 'continue';
+const historyChoices = [
+  {value: 'from-now', title: 'Start from now', description: 'Record usage from the time you finish setup. Earlier Android usage stays excluded.'},
+  {value: 'import', title: 'Import available history', description: 'Include up to seven previous days of usage events that Android still holds. History may be incomplete and stays on this device.'},
+] as const;
 
 function PermissionIntroScreen({
   navigation,
@@ -36,6 +42,7 @@ function PermissionIntroScreen({
 }: PermissionIntroScreenProps) {
   const {permissions, refreshPermissions} = usePermissions();
   const [pending, setPending] = useState<PendingAction | null>(null);
+  const [historyChoice, setHistoryChoice] = useState<HistoricalImportChoice | null>(null);
   const activeAction = useRef<PendingAction | null>(null);
   const mounted = useRef(false);
 
@@ -76,6 +83,14 @@ function PermissionIntroScreen({
     disabled: pending !== null,
     onPress: () => runAction(permission, perform),
   });
+  const finish = () => {
+    if (!historyChoice) return;
+    runAction('continue', async () => {
+      await configureUsageHistory(historyChoice);
+      await onComplete();
+    });
+  };
+  const canContinue = historyChoice !== null && pending === null;
 
   return (
     <View style={styles.container}>
@@ -160,6 +175,23 @@ function PermissionIntroScreen({
           {...permissionAction('overlay', requestOverlayPermission)}
         />
 
+        <View accessibilityRole="radiogroup" style={styles.historyChoices}>
+          <Text accessibilityRole="header" style={styles.privacyTitle}>Usage history</Text>
+          {historyChoices.map(choice => (
+            <Pressable
+              key={choice.value}
+              accessibilityRole="radio"
+              accessibilityLabel={choice.title}
+              accessibilityState={{checked: historyChoice === choice.value, disabled: pending !== null}}
+              disabled={pending !== null}
+              onPress={() => setHistoryChoice(choice.value)}
+              style={[styles.historyChoice, historyChoice === choice.value && styles.historyChoiceSelected]}>
+              <Text style={styles.privacyTitle}>{choice.title}</Text>
+              <Text style={styles.privacyText}>{choice.description}</Text>
+            </Pressable>
+          ))}
+        </View>
+
         {/* Privacy Notice */}
         <View style={styles.privacyBox}>
           <View style={styles.privacyIconContainer}>
@@ -187,11 +219,11 @@ function PermissionIntroScreen({
       <View style={styles.bottomContainer}>
         <Pressable
           accessibilityRole="button"
-          disabled={pending !== null}
-          onPress={() => runAction('continue', onComplete)}
+          disabled={!canContinue}
+          onPress={finish}
           style={({pressed}) => [
             styles.continueButton,
-            pending !== null && styles.continueButtonDisabled,
+            !canContinue && styles.continueButtonDisabled,
             pressed && styles.pressed,
           ]}>
           {pending === 'continue' ? (
@@ -655,6 +687,16 @@ const styles = StyleSheet.create({
 
   /* Privacy */
 
+  historyChoices: {gap: 8, marginBottom: 16},
+  historyChoice: {
+    gap: 4,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    backgroundColor: colors.surface,
+  },
+  historyChoiceSelected: {borderColor: colors.primary, backgroundColor: colors.primaryLight},
   privacyBox: {
     flexDirection: 'row',
     backgroundColor: colors.primaryLight,

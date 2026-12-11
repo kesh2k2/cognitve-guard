@@ -13,6 +13,7 @@ import java.io.ByteArrayOutputStream
 import android.provider.Settings
 import com.cognitiveguard.database.AppUsageSession
 import com.cognitiveguard.database.DailyAppUsage
+import com.cognitiveguard.database.UsageHistoryControlRepository
 import com.cognitiveguard.database.UsageRepository
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -23,6 +24,8 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.bridge.ReadableArray
+import com.facebook.react.bridge.ReadableType
 import com.facebook.react.bridge.WritableArray
 import com.facebook.react.bridge.WritableMap
 
@@ -32,14 +35,76 @@ class UsageStatsModule(
 
     private val historyExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val accessGuard = UsageAccessGuard(::usageAccessGranted)
-    private val sessionRepository by lazy {
+    private val sessionRepositoryDelegate = lazy {
         com.cognitiveguard.database.SessionRepository(reactApplicationContext)
     }
+    private val sessionRepository by sessionRepositoryDelegate
     private val sessionEngine = SessionTrackingEngine()
     // The worker serializes scans and local writes.
     private var lastSaveAttempt = -1L
     private var lastRecoveryDate: Pair<String, String>? = null
     private var snapshotCache: SnapshotCache? = null
+    private val settings by lazy { appSettings(reactApplicationContext) }
+    private val historyControlDelegate = lazy { UsageHistoryControlRepository(reactApplicationContext) }
+    private val historyControl by historyControlDelegate
+    private var historyPolicy: UsageHistoryPolicy? = null
+
+    // All reads, recovery and mutations share the existing usage worker.
+    private fun collectionPolicy(): UsageHistoryPolicy =
+        historyPolicy ?: (historyControl.get() ?: UsageHistoryPolicy.existing).also { historyPolicy = it }
+
+    private fun updateHistoryPolicy(policy: UsageHistoryPolicy) {
+        historyPolicy = policy
+        snapshotCache = null
+        lastSaveAttempt = -1L
+        lastRecoveryDate = null
+        if (reactApplicationContext.hasActiveReactInstance()) {
+            reactApplicationContext.emitDeviceEvent("CognitiveGuardUsageHistoryChanged")
+        }
+    }
+
+    private fun historyControlOperation(promise: Promise, action: () -> UsageHistoryPolicy?) {
+        try {
+            historyExecutor.execute {
+                try {
+                    val policy = action()
+                    promise.resolve(policy?.let {
+                        Arguments.createMap().apply {
+                            putString("importChoice", it.importChoice)
+                            putDouble("collectionStartMs", it.collectionStartMs.toDouble())
+                        }
+                    })
+                } catch (_: Exception) {
+                    promise.reject("USAGE_HISTORY_CONTROL_ERROR", "Unable to update local usage history settings.")
+                }
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            promise.reject("USAGE_HISTORY_CONTROL_ERROR", "Local usage history settings are unavailable.")
+        }
+    }
+
+    @ReactMethod
+    fun configureUsageHistory(choice: String, promise: Promise) = historyControlOperation(promise) {
+        check(!settings.getBoolean("onboarding_completed", false))
+        val now = System.currentTimeMillis()
+        val importStart = maxOf(0, UsageCalendar(TimeZone.getDefault()).midnight(now, -7))
+        UsageHistoryPolicy.onboarding(choice, now, importStart).also {
+            historyControl.save(it)
+            updateHistoryPolicy(it)
+        }
+    }
+
+    @ReactMethod
+    fun getUsageHistoryControl(promise: Promise) = historyControlOperation(promise) {
+        if (settings.getBoolean("onboarding_completed", false)) collectionPolicy() else historyControl.get()
+    }
+
+    @ReactMethod
+    fun deleteLocalUsageHistory(promise: Promise) = historyControlOperation(promise) {
+        check(settings.getBoolean("onboarding_completed", false))
+        historyControl.deleteThrough(System.currentTimeMillis()).also(::updateHistoryPolicy)
+    }
+
 
     private val appOps by lazy { reactApplicationContext.getSystemService(AppOpsManager::class.java) }
     private val usageAccessListener = AppOpsManager.OnOpChangedListener { _, _ ->
@@ -60,6 +125,13 @@ class UsageStatsModule(
     override fun invalidate() {
         appOps.stopWatchingMode(usageAccessListener)
         accessGuard.invalidate()
+        if (!historyExecutor.isShutdown) historyExecutor.execute {
+            snapshotCache = null
+            metadataCache.evictAll()
+            if (sessionRepositoryDelegate.isInitialized()) sessionRepository.close()
+            if (usageRepositoryDelegate.isInitialized()) usageRepository.close()
+            if (historyControlDelegate.isInitialized()) historyControl.close()
+        }
         historyExecutor.shutdown()
         super.invalidate()
     }
@@ -70,7 +142,8 @@ class UsageStatsModule(
         }
     }
 
-    private val usageRepository by lazy { UsageRepository(reactApplicationContext) }
+    private val usageRepositoryDelegate = lazy { UsageRepository(reactApplicationContext) }
+    private val usageRepository by usageRepositoryDelegate
 
     private val historyExcludedPackages = setOf(
         "com.android.systemui", "com.android.permissioncontroller",
@@ -83,17 +156,18 @@ class UsageStatsModule(
 
     private data class AppMetadata(
         val name: String?,
-        val icon: String?
+        val icon: String?,
+        val iconLoaded: Boolean = false
     )
 
     // Bounded, in-memory cache; expires to pick up app updates.
     private val metadataCache = android.util.LruCache<String, Pair<Long, AppMetadata>>(128)
     private val metadataCacheTtl = 10 * 60 * 1000L
 
-    private fun getAppMetadata(packageName: String): AppMetadata {
-        val now = android.os.SystemClock.elapsedRealtime()
+    private fun getAppMetadata(packageName: String, needIcon: Boolean): AppMetadata {
+        val now = SystemClock.elapsedRealtime()
         metadataCache.get(packageName)?.let { cached ->
-            if (now - cached.first < metadataCacheTtl) {
+            if (now - cached.first < metadataCacheTtl && (!needIcon || cached.second.iconLoaded)) {
                 return cached.second
             }
         }
@@ -113,7 +187,7 @@ class UsageStatsModule(
             null
         }
 
-        val appIcon = try {
+        val appIcon = if (!needIcon) null else try {
             val drawable = packageManager.getApplicationIcon(appInfo)
             val bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
             try {
@@ -135,14 +209,19 @@ class UsageStatsModule(
             null
         }
 
-        val metadata = AppMetadata(appName, appIcon)
+        val metadata = AppMetadata(appName, appIcon, needIcon)
         metadataCache.put(packageName, now to metadata)
         return metadata
     }
 
+    // Launcher and screensaver discovery uses the same short-lived result across polls.
+    private var exclusionsCache: Pair<Long, Set<String>>? = null
+
     /** Identify home launchers and dedicated screensaver packages locally. */
     @Suppress("DEPRECATION")
     private fun getExcludedSystemPackages(): Set<String> {
+        val now = SystemClock.elapsedRealtime()
+        exclusionsCache?.let { (at, result) -> if (now - at < 60_000L) return result }
         val pm = reactApplicationContext.packageManager
         val excluded = mutableSetOf<String>()
 
@@ -175,7 +254,7 @@ class UsageStatsModule(
 
         excluded.remove(reactApplicationContext.packageName)
         excluded.remove("com.android.settings")
-        return excluded
+        return excluded.also { exclusionsCache = now to it }
     }
 
     private fun usageAccessGranted(): Boolean {
@@ -193,7 +272,9 @@ class UsageStatsModule(
         val today: Long,
         val now: Long,
         val calendar: UsageCalendar,
-        val excluded: Set<String>
+        val excluded: Set<String>,
+        val collectionStart: Long,
+        val timeZoneId: String
     ) {
         val coverage get() = scan.coverage(today, now)
     }
@@ -222,11 +303,17 @@ class UsageStatsModule(
         val recoveryDate = calendar.date(today) to zone.id
         val recover = save && lastRecoveryDate != recoveryDate
         val cutoff = calendar.midnight(today, if (recover) -7 else -1)
-        val start = if (recover) calendar.midnight(cutoff, -1) else cutoff
+        val ordinaryStart = if (recover) calendar.midnight(cutoff, -1) else cutoff
+        val collectionStart = collectionPolicy().collectionStartMs
+        // After reset, the previous local day supplies state context. Earlier excluded days
+        // cannot contribute to this scan's completed or provisional totals.
+        val start = if (collectionStart in (ordinaryStart + 1)..now) {
+            maxOf(ordinaryStart, calendar.midnight(collectionStart, -1))
+        } else ordinaryStart
         val excluded = getExcludedSystemPackages() + historyExcludedPackages
         val manager = reactApplicationContext.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
         request.recheck()
-        val scan = sessionEngine.scan(manager, start, now)
+        val scan = sessionEngine.scan(manager, start, now).afterCutoff(start, collectionStart, now)
         request.recheck()
         if (save) {
             lastSaveAttempt = elapsed
@@ -235,7 +322,8 @@ class UsageStatsModule(
                     .filter { it.end > cutoff && it.packageName !in excluded }
                     .map { AppUsageSession(it.packageName, it.start, it.end, calendar.date(it.start)) }
                     .toList()
-                val conflicts = sessionRepository.saveSessions(sessions, request::recheck)
+                val observed = scan.observedRanges(maxOf(cutoff, collectionStart), scan.provisional?.start ?: now)
+                val conflicts = sessionRepository.saveSessions(sessions, observed, request::recheck)
                 saveDailySnapshots(scan, calendar, cutoff, today, now, excluded, conflicts, request)
                 if (recover && scan.coverage(cutoff, now) != UsageCoverage.UNAVAILABLE) {
                     lastRecoveryDate = recoveryDate
@@ -248,7 +336,7 @@ class UsageStatsModule(
             }
         }
         request.recheck()
-        return UsageRead(scan, today, now, calendar, excluded).also {
+        return UsageRead(scan, today, now, calendar, excluded, collectionStart, zone.id).also {
             snapshotCache = SnapshotCache(it, zone.id, SystemClock.elapsedRealtime(), request.generationAtStart)
         }
     }
@@ -259,14 +347,19 @@ class UsageStatsModule(
         until: Long,
         packageName: String? = null
     ): List<AppUsageSession> {
-        if (from >= until) return emptyList()
+        val scopedStart = maxOf(from, read.collectionStart)
+        if (scopedStart >= until) return emptyList()
         val observed = read.scan.completed.filter { it.packageName !in read.excluded && it.end > read.today }
         val archiveUntil = minOf(read.today, until)
-        val saved = if (from < archiveUntil) sessionRepository.getSessionsOverlapping(from, archiveUntil, packageName)
+        val saved = if (scopedStart < archiveUntil) sessionRepository.getSessionsOverlapping(scopedStart, archiveUntil, packageName)
         else emptyList()
         return selectCompletedSessions(saved, observed, read.today, read.calendar).filter {
-            it.startTimestamp < until && it.endTimestamp > from &&
+            it.startTimestamp < until && it.endTimestamp > scopedStart &&
                 (packageName == null || it.packageName == packageName)
+        }.map { row ->
+            if (row.startTimestamp >= read.collectionStart) row else row.copy(
+                startTimestamp = read.collectionStart, usageDate = read.calendar.date(read.collectionStart)
+            )
         }
     }
 
@@ -378,7 +471,19 @@ class UsageStatsModule(
     @ReactMethod
     fun getTodayUsageSnapshot(promise: Promise) = readToday(promise, includeCoverage = true)
 
-    private fun readToday(promise: Promise, includeCoverage: Boolean) {
+    @ReactMethod
+    fun getTodayUsageSnapshotWithKnownIcons(knownPackages: ReadableArray, promise: Promise) {
+        val known = buildSet {
+            for (index in 0 until minOf(128, knownPackages.size())) {
+                if (knownPackages.getType(index) == ReadableType.String) {
+                    knownPackages.getString(index)?.let(::add)
+                }
+            }
+        }
+        readToday(promise, includeCoverage = true, knownIcons = known)
+    }
+
+    private fun readToday(promise: Promise, includeCoverage: Boolean, knownIcons: Set<String> = emptySet()) {
         readUsage(promise, "USAGE_DATA_ERROR", "Failed to calculate today's app usage.") { request ->
             val read = currentUsage(request)
             val (scan, today, now, calendar, excluded) = read
@@ -394,9 +499,10 @@ class UsageStatsModule(
                     row.putDouble("completedMs", app.completedMs.toDouble())
                     row.putDouble("provisionalMs", app.provisionalMs.toDouble())
                 }
-                val metadata = getAppMetadata(app.packageName)
+                val needIcon = app.packageName !in knownIcons
+                val metadata = getAppMetadata(app.packageName, needIcon)
                 row.putString("appName", metadata.name)
-                row.putString("appIcon", metadata.icon)
+                if (needIcon) row.putString("appIcon", metadata.icon)
                 apps.pushMap(row)
             }
             if (!includeCoverage) return@readUsage apps
@@ -434,6 +540,8 @@ class UsageStatsModule(
                     if (runCatching { !usageAccessGranted() }.getOrDefault(false)) notifyUsageAccessChanged()
                     promise.reject(error.code, error.message)
                 }
+                is UsageHistorySetupRequired ->
+                    promise.reject("USAGE_HISTORY_SETUP_REQUIRED", "Complete usage history setup first.")
                 is IllegalArgumentException -> {
                     if (errorCode == "HISTORY_READ_ERROR") {
                         promise.reject("INVALID_DATE_RANGE", "Use valid yyyy-MM-dd dates in ascending order.")
@@ -446,7 +554,12 @@ class UsageStatsModule(
             val request = accessGuard.begin()
             historyExecutor.execute {
                 try {
-                    promise.resolve(request.read { action(request) })
+                    promise.resolve(request.read {
+                        if (!settings.getBoolean("onboarding_completed", false)) {
+                            throw UsageHistorySetupRequired()
+                        }
+                        action(request)
+                    })
                 } catch (error: Exception) {
                     reject(error)
                 }
@@ -473,10 +586,18 @@ class UsageStatsModule(
         require(start <= end)
     }
 
+    private class UsageHistorySetupRequired : IllegalStateException()
+
+    private fun scopedDailyHistory(start: String, end: String): List<DailyAppUsage> {
+        val cutoff = collectionPolicy().collectionStartMs
+        // Daily aggregates alone cannot be accurately prorated across a cutoff.
+        return usageRepository.getUsageHistory(start, end).filter { it.firstTimestamp >= cutoff }
+    }
+
     private fun historyRows(start: String, end: String): WritableArray {
         validateHistoryRange(start, end)
         val result = Arguments.createArray()
-        for (record in usageRepository.getUsageHistory(start, end)) {
+        for (record in scopedDailyHistory(start, end)) {
             val row = Arguments.createMap()
             row.putString("usageDate", record.usageDate)
             row.putString("coverage", "unverified")
@@ -518,7 +639,7 @@ class UsageStatsModule(
     fun getDailyUsageSummary(startDate: String, endDate: String, promise: Promise) = readHistory(promise) {
         validateHistoryRange(startDate, endDate)
         val result = Arguments.createArray()
-        val records = usageRepository.getUsageHistory(startDate, endDate)
+        val records = scopedDailyHistory(startDate, endDate)
         for ((date, daily) in records.groupBy { it.usageDate }.toSortedMap()) {
             val row = Arguments.createMap()
             row.putString("usageDate", date)
@@ -622,35 +743,92 @@ class UsageStatsModule(
         }
 
     @ReactMethod
+    fun getUsageRangeSnapshot(startDate: String, endDate: String, includeDaily: Boolean, promise: Promise) =
+        readHistory(promise) { request ->
+        val (read, sessions) = sessionRange(startDate, endDate, request, null)
+        val from = read.calendar.parseDate(startDate)
+        val until = minOf(read.now, read.calendar.midnight(read.calendar.parseDate(endDate), 1))
+        val scopedStart = maxOf(from, read.collectionStart)
+        val carryIn = sessions.firstOrNull { it.source == USAGE_EVENTS }
+        val archiveEnd = minOf(read.today, carryIn?.startTimestamp ?: read.today)
+        val archived = if (scopedStart < minOf(archiveEnd, until)) {
+            sessionRepository.observedCoverage(scopedStart, minOf(archiveEnd, until))
+        } else emptyList()
+        val active = read.scan.provisional
+        val observed = read.scan.observedRanges(maxOf(scopedStart, archiveEnd), until)
+        val covered = Arguments.createArray()
+        for (range in mergeUsageRanges(archived + observed)) {
+            covered.pushMap(Arguments.createMap().apply {
+                putDouble("startMs", range.start.toDouble())
+                putDouble("endMs", range.end.toDouble())
+            })
+        }
+        val provisional = active?.takeIf { it.packageName !in read.excluded }?.let { interval ->
+            UsageTimeRange(interval.start, interval.end).clip(maxOf(scopedStart, read.today), until)?.let { range ->
+                Arguments.createMap().apply {
+                    putString("packageName", interval.packageName)
+                    putDouble("startMs", range.start.toDouble())
+                    putDouble("endMs", range.end.toDouble())
+                }
+            }
+        }
+        Arguments.createMap().apply {
+            putString("startDate", startDate)
+            putString("endDate", endDate)
+            putString("localDate", read.calendar.date(read.today))
+            putString("timeZoneId", read.timeZoneId)
+            putString("todayCoverage", read.coverage.value)
+            putDouble("snapshotAtMs", read.now.toDouble())
+            putDouble("rangeStartMs", from.toDouble())
+            putDouble("rangeEndMs", maxOf(from, until).toDouble())
+            putDouble("collectionStartMs", read.collectionStart.toDouble())
+            putDouble("comparisonThroughMs", maxOf(read.today, active?.start ?: read.now).toDouble())
+            putArray("sessions", sessionRows(sessions))
+            putArray("observed", covered)
+            putMap("provisional", provisional)
+            if (includeDaily) putArray("records", usageDayRows(read, sessions, startDate, endDate))
+        }
+    }
+
+    private fun usageDayRows(
+        read: UsageRead,
+        sessions: List<AppUsageSession>,
+        startDate: String,
+        endDate: String
+    ): WritableArray {
+        val from = read.calendar.parseDate(startDate)
+        val until = minOf(read.now, read.calendar.midnight(read.calendar.parseDate(endDate), 1))
+        val date = read.calendar.date(read.today)
+        val rows = Arguments.createArray()
+        val days = completedUsageDays(sessions, scopedDailyHistory(startDate, endDate), from, until, date, read.calendar)
+        for ((record, source) in days) {
+            rows.pushMap(Arguments.createMap().apply {
+                putString("usageDate", record.usageDate)
+                putString("source", source)
+                putString("coverage", if (record.usageDate == date) read.coverage.value else "unverified")
+                putString("packageName", record.packageName)
+                putString("appName", record.appName)
+                putDouble("totalTimeInForeground", record.durationMs.toDouble())
+                putDouble("firstTimeStamp", record.firstTimestamp.toDouble())
+                putDouble("lastTimeStamp", record.lastTimestamp.toDouble())
+            })
+        }
+        if (BuildConfig.DEBUG) {
+            Log.d("UsageDiagnostics", "source=day-totals snapshotMs=${read.now} todayCoverage=${read.coverage.value} " +
+                "completedMs=${days.filter { it.source != LEGACY_AGGREGATE }.sumOf { it.record.durationMs }} " +
+                "legacyMs=${days.filter { it.source == LEGACY_AGGREGATE }.sumOf { it.record.durationMs }}")
+        }
+        return rows
+    }
+
+    @ReactMethod
     fun getUsageDayTotalsSnapshot(startDate: String, endDate: String, promise: Promise) =
         readHistory(promise) { request ->
             val (read, sessions) = sessionRange(startDate, endDate, request, null)
-            val from = read.calendar.parseDate(startDate)
-            val until = minOf(read.now, read.calendar.midnight(read.calendar.parseDate(endDate), 1))
-            val date = read.calendar.date(read.today)
-            val legacy = usageRepository.getUsageHistory(startDate, endDate)
-            val days = completedUsageDays(sessions, legacy, from, until, date, read.calendar)
-            val rows = Arguments.createArray()
-            for ((record, source) in days) {
-                rows.pushMap(Arguments.createMap().apply {
-                    putString("usageDate", record.usageDate)
-                    putString("source", source)
-                    putString("coverage", if (record.usageDate == date) read.coverage.value else "unverified")
-                    putString("packageName", record.packageName)
-                    putString("appName", record.appName)
-                    putDouble("totalTimeInForeground", record.durationMs.toDouble())
-                    putDouble("firstTimeStamp", record.firstTimestamp.toDouble())
-                    putDouble("lastTimeStamp", record.lastTimestamp.toDouble())
-                })
-            }
-            if (BuildConfig.DEBUG) {
-                Log.d("UsageDiagnostics", "source=day-totals snapshotMs=${read.now} todayCoverage=${read.coverage.value} " +
-                    "completedMs=${days.filter { it.source != LEGACY_AGGREGATE }.sumOf { it.record.durationMs }} " +
-                    "legacyMs=${days.filter { it.source == LEGACY_AGGREGATE }.sumOf { it.record.durationMs }}")
-            }
+            val rows = usageDayRows(read, sessions, startDate, endDate)
             Arguments.createMap().apply {
                 putArray("records", rows)
-                putString("localDate", date)
+                putString("localDate", read.calendar.date(read.today))
                 putString("todayCoverage", read.coverage.value)
                 putDouble("snapshotAtMs", read.now.toDouble())
             }

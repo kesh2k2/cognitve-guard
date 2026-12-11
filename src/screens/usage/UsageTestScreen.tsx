@@ -41,6 +41,9 @@ import UsageAccessGate from './UsageAccessGate';
 import {useFocusedUsageRefresh} from '../../hooks/useFocusedUsageRefresh';
 import type {UsageRefreshMode} from '../../hooks/useFocusedUsageRefresh';
 import type {AnalyticsPeriod} from '../../services/usage/appAnalyticsService';
+import {compareUsagePeriods, comparisonDateRange, usageComparisonCaption} from '../../services/usage/usageComparisonService';
+import type {UsageComparison} from '../../services/usage/usageComparisonService';
+import {getUsageRangeSnapshot} from '../../services/usage/usageRangeService';
 
 function formatUsageTime(
   milliseconds: number,
@@ -138,6 +141,7 @@ function TodayUsageScreen() {
   const [showAllApps, setShowAllApps] = useState(false);
 
   const hasLoadedUsage = useRef(false);
+  const knownIcons = useRef(new Map<string, string>());
 
   const fadeAnimation = useRef(
     new Animated.Value(0),
@@ -160,16 +164,18 @@ function TodayUsageScreen() {
       setError('');
 
       try {
-        const result = await getTodayUsageSnapshot();
+        const result = await getTodayUsageSnapshot(mode === 'poll' ? knownIcons.current : undefined);
         if (!isCurrent()) {
           return;
         }
 
         if (!('apps' in result)) {
+          knownIcons.current.clear();
           setSnapshot(null);
           setError(usageLoadError(result.status));
           return;
         }
+        knownIcons.current = new Map(result.apps.flatMap(app => app.appIcon ? [[app.packageName, app.appIcon]] : []));
         setSnapshot(result);
 
         if (shouldAnimate) {
@@ -223,6 +229,7 @@ function TodayUsageScreen() {
         if (!isCurrent()) {
           return;
         }
+        knownIcons.current.clear();
         setSnapshot(null);
         setError(usageLoadError('error'));
       } finally {
@@ -1603,15 +1610,22 @@ function HistoryView({period}: {period: HistoryPeriod}) {
   const [expanded, setExpanded] = useState(false);
   const [icons, setIcons] = useState<Record<string, string | undefined>>({});
   const [range, setRange] = useState(() => getRecentDateRange(period === 'Week' ? 7 : 30));
+  const [comparison, setComparison] = useState<UsageComparison | null>(null);
   const requestHistory = useCallback(async (mode: UsageRefreshMode, isCurrent: () => boolean) => {
     if (mode !== 'poll') setLoading(true);
     setError('');
     try {
       const nextRange = getRecentDateRange(period === 'Week' ? 7 : 30);
-      const snapshot = await getUsageDayTotalsSnapshot(nextRange.startDate, nextRange.endDate);
+      const comparisonPeriod = period === 'Week' ? 'rolling-7' : 'rolling-30';
+      const canonical = await getUsageRangeSnapshot(comparisonDateRange(comparisonPeriod).startDate, nextRange.endDate, true);
+      if (!isCurrent()) return;
+      const rows = canonical?.records
+        ? canonical.records.filter(row => row.usageDate >= nextRange.startDate && row.usageDate <= nextRange.endDate)
+        : (await getUsageDayTotalsSnapshot(nextRange.startDate, nextRange.endDate)).records;
       if (!isCurrent()) return;
       setRange(nextRange);
-      setRecords(snapshot.records);
+      setRecords(rows);
+      setComparison(canonical && compareUsagePeriods(canonical, comparisonPeriod));
       if (mode !== 'poll') {
         // The native worker can reuse the recent event snapshot for these app icons.
         const today = await getTodayUsageSnapshot();
@@ -1623,6 +1637,7 @@ function HistoryView({period}: {period: HistoryPeriod}) {
     } catch {
       if (!isCurrent()) return;
       setRecords([]);
+      setComparison(null);
       setIcons({});
       setError('Unable to load saved usage history. Check Usage Access and retry.');
     } finally {
@@ -1674,6 +1689,7 @@ function HistoryView({period}: {period: HistoryPeriod}) {
           <Text style={historyStyles.big}>{formatUsageTime(periodTotal)}</Text>
           <Text style={styles.subtitle}>{totals.size} of {days.length} days with records</Text>
           <Text style={styles.subtitle}>Average per recorded day: {formatUsageTime(periodTotal / totals.size)}</Text>
+          <Text style={styles.subtitle}>{usageComparisonCaption(comparison)}</Text>
           <Text style={styles.subtitle}>{records.some(row => row.source === 'legacy-aggregate')
             ? 'Includes older app totals where no completed sessions are available.'
             : 'Completed app usage. Coverage may be incomplete.'}</Text>

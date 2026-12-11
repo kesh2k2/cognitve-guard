@@ -4,6 +4,7 @@ import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import type {NativeStackScreenProps} from '@react-navigation/native-stack';
 import type {RootStackParamList} from '../../navigation/types';
 import {getAppAnalytics} from '../../services/usage/appAnalyticsService';
+import {usageComparisonCaption} from '../../services/usage/usageComparisonService';
 import type {AppAnalytics, AnalyticsPeriod} from '../../services/usage/appAnalyticsService';
 import colors from '../../theme/colors';
 import Svg, {Path} from 'react-native-svg';
@@ -104,6 +105,7 @@ function AppAnalyticsScreen({route, navigation}: Props) {
       <View style={s.segment}>{periods.map(p => <Pressable key={p} accessibilityRole="button" accessibilityState={{selected: p === period}} onPress={() => setPeriod(p)} style={[s.segmentItem,p === period && s.segmentActive]}><Text style={s.segmentText}>{p.charAt(0).toUpperCase()+p.slice(1)}</Text></Pressable>)}</View>
       {error ? <View style={s.card}><Text style={s.title}>Unable to load analytics</Text><Text style={s.muted}>Check Usage Access and try again.</Text><Pressable onPress={load} style={s.retry}><Text style={s.white}>Try again</Text></Pressable></View> : !a ? <View style={s.card}><ActivityIndicator color={green}/><Text style={s.muted}>Loading recorded usage…</Text></View> : <Animated.View style={{opacity: animation, transform: [{translateY: animation.interpolate({inputRange:[0,1],outputRange:[8,0]})}]}}>
         <View style={s.hero}><Text style={s.heroLabel}>{a.includesLegacy ? 'RECORDED APP USAGE' : 'COMPLETED APP USAGE'}</Text><Text style={s.heroValue}>{duration(a.totalUsageMs)}</Text><Text style={s.heroLabel}>{a.startDate} — {a.endDate}</Text><Text style={s.white}>{share === null ? 'Usage share unavailable' : `${share.toFixed(1)}% of recorded app usage`}</Text>{share !== null && <View style={s.track}><View style={[s.fill,{width: `${Math.max(0,Math.min(100,share))}%` as `${number}%`}]}/></View>}<Text style={s.heroLabel}>{a.recordedDays} of {a.expectedDays} dates with records</Text></View>
+        <Text style={s.muted}>{usageComparisonCaption(a.comparison)}</Text>
         {a.includesLegacy && <Text style={s.muted}>
           Includes older totals for dates without sessions. Completed sessions: {duration(a.completedUsageMs)}.
         </Text>}

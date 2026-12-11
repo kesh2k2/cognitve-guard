@@ -1,5 +1,5 @@
 import React from 'react';
-import { AppState, DeviceEventEmitter, Linking, NativeModules, Platform, Text } from 'react-native';
+import { AccessibilityInfo, AppState, DeviceEventEmitter, Linking, NativeModules, Platform, Text } from 'react-native';
 import type { AppStateStatus } from 'react-native';
 import { act, create } from 'react-test-renderer';
 import type { ReactTestRenderer } from 'react-test-renderer';
@@ -53,6 +53,9 @@ jest.mock('react-native-svg', () => ({
   default: 'Svg',
   Circle: 'Circle',
   Path: 'Path',
+  Defs: 'Defs',
+  LinearGradient: 'LinearGradient',
+  Stop: 'Stop',
   Rect: 'Rect',
 }));
 
@@ -82,7 +85,7 @@ const accessibility = {
   getSupportedContentApps: jest.fn(),
   grantContentConsent: jest.fn(),
 };
-const usage = { hasUsageAccess: jest.fn() };
+const usage = { hasUsageAccess: jest.fn(), configureUsageHistory: jest.fn() };
 const overlay = { hasOverlayPermission: jest.fn() };
 const modules = {
   AppSettingsModule: appSettings,
@@ -115,6 +118,7 @@ beforeEach(() => {
   Object.assign(NativeModules, modules);
   jest.replaceProperty(Platform, 'OS', 'android');
   AppState.currentState = 'active';
+  jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
   jest
     .spyOn(AppState, 'addEventListener')
     .mockImplementation((event, listener) => {
@@ -147,6 +151,10 @@ beforeEach(() => {
   });
   accessibility.getSupportedContentApps.mockResolvedValue([]);
   usage.hasUsageAccess.mockResolvedValue(false);
+  usage.configureUsageHistory.mockImplementation(async importChoice => ({
+    importChoice,
+    collectionStartMs: importChoice === 'import' ? 0 : 42,
+  }));
   overlay.hasOverlayPermission.mockResolvedValue(false);
 });
 
@@ -161,7 +169,7 @@ afterEach(async () => {
 });
 
 async function launch() {
-  await act(() => {
+  await act(async () => {
     screen = create(
       <SafeAreaProvider
         initialMetrics={{
@@ -233,6 +241,8 @@ test('finishes onboarding without permissions and starts subsequent launches in 
   expect(testNavigationRef.getCurrentRoute()?.name).toBe('Welcome');
   await visitPermissionIntro();
   expect(testNavigationRef.getCurrentRoute()?.name).toBe('PermissionIntro');
+  expect(control('Continue to CognitiveGuard').props.disabled).toBe(true);
+  await press('Start from now');
 
   expect(control('Continue to CognitiveGuard').props.disabled).toBe(false);
   expect(hasText('Accessibility Service')).toBe(false);
@@ -242,6 +252,7 @@ test('finishes onboarding without permissions and starts subsequent launches in 
   expect(appSettings.openNotificationSettings).toHaveBeenCalledTimes(1);
   expect(control('Enable Notifications').props.disabled).toBe(false);
   await press('Continue to CognitiveGuard');
+  expect(usage.configureUsageHistory).toHaveBeenCalledWith('from-now');
 
   expect(appSettings.completeOnboarding).toHaveBeenCalledTimes(1);
   expect(testNavigationRef.getCurrentRoute()?.name).toBe('Dashboard');
@@ -258,6 +269,36 @@ test('finishes onboarding without permissions and starts subsequent launches in 
   expect(appSettings.completeOnboarding).toHaveBeenCalledTimes(1);
 });
 
+test('fresh setup can choose to import available usage before completion', async () => {
+  await launch();
+  await visitPermissionIntro();
+  await press('Import available history');
+  await press('Continue to CognitiveGuard');
+  expect(usage.configureUsageHistory).toHaveBeenCalledWith('import');
+  expect(usage.configureUsageHistory.mock.invocationCallOrder[0])
+    .toBeLessThan(appSettings.completeOnboarding.mock.invocationCallOrder[0]);
+  expect(testNavigationRef.getCurrentRoute()?.name).toBe('Dashboard');
+});
+
+test('setup completion shows the branded handoff before exposing Dashboard', async () => {
+  await launch();
+  await visitPermissionIntro();
+  await press('Start from now');
+  jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValue(false);
+  await press('Continue to CognitiveGuard');
+
+  expect(hasText('Preparing your experience…')).toBe(true);
+  expect(hasText('Welcome back!')).toBe(false);
+  await act(async () => { jest.advanceTimersByTime(400); });
+  expect(hasText('Setup complete')).toBe(true);
+  expect(hasText("You're ready to go")).toBe(true);
+  await act(async () => { jest.advanceTimersByTime(600); });
+  await act(async () => { jest.advanceTimersByTime(400); });
+  expect(hasText('Setup complete')).toBe(false);
+  expect(testNavigationRef.getCurrentRoute()?.name).toBe('Dashboard');
+  expect(usage.configureUsageHistory).toHaveBeenCalledWith('from-now');
+});
+
 test('resumes unfinished setup with the preceding screens on the back stack', async () => {
   appSettings.getOnboardingStep.mockResolvedValue('PrivacyFirst');
   await launch();
@@ -268,15 +309,80 @@ test('resumes unfinished setup with the preceding screens on the back stack', as
   expect(appSettings.completeOnboarding).not.toHaveBeenCalled();
 });
 
-test('an explicit launcher reopen selects Dashboard without repeating completed onboarding', async () => {
+test('a cold start selects Dashboard and a warm foreground return preserves Usage', async () => {
   appSettings.hasCompletedOnboarding.mockResolvedValue(true);
   await launch();
   expect(testNavigationRef.getCurrentRoute()?.name).toBe('Dashboard');
   await press('Usage');
   expect(testNavigationRef.getCurrentRoute()?.name).toBe('Usage');
-  await act(async () => DeviceEventEmitter.emit('CognitiveGuardLauncherOpened'));
-  expect(testNavigationRef.getCurrentRoute()?.name).toBe('Dashboard');
+  await act(async () => {
+    setAppState('background');
+    setAppState('active');
+  });
+  expect(testNavigationRef.getCurrentRoute()?.name).toBe('Usage');
+  expect(hasText('Welcome back!')).toBe(false);
+  expect(appSettings.hasCompletedOnboarding).toHaveBeenCalledTimes(1);
   expect(appSettings.completeOnboarding).not.toHaveBeenCalled();
+});
+
+test('the cold-start welcome uses the saved state and opens Dashboard while optional checks are pending', async () => {
+  const setup = deferred<boolean>();
+  const optional = deferred<boolean>();
+  appSettings.hasCompletedOnboarding.mockReturnValueOnce(setup.promise);
+  overlay.hasOverlayPermission.mockReturnValue(optional.promise);
+  jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValue(false);
+  await launch();
+  expect(hasText('Mindful technology. Healthier habits.')).toBe(true);
+  expect(hasText('Preparing your experience…')).toBe(true);
+  expect(testNavigationRef.isReady()).toBe(false);
+
+  await act(async () => setup.resolve(true));
+  expect(hasText('Welcome back!')).toBe(false);
+  await act(async () => { jest.advanceTimersByTime(3500); });
+  await act(async () => { jest.advanceTimersByTime(800); });
+  expect(hasText('Welcome back!')).toBe(true);
+  expect(hasText('A healthier digital life starts with awareness.')).toBe(true);
+  expect(hasText("You're ready to go")).toBe(true);
+
+  await act(async () => { jest.advanceTimersByTime(1750); });
+  await act(async () => { jest.advanceTimersByTime(800); });
+  expect(hasText('Welcome back!')).toBe(true);
+  await act(async () => { jest.advanceTimersByTime(1750); });
+  expect(hasText('Welcome back!')).toBe(false);
+  expect(testNavigationRef.getCurrentRoute()?.name).toBe('Dashboard');
+  await press('Usage');
+  expect(hasText('Usage Access required')).toBe(true);
+});
+
+test('a timed-out startup can retry without accepting the previous storage result', async () => {
+  const previous = deferred<boolean>();
+  appSettings.hasCompletedOnboarding.mockReturnValueOnce(previous.promise).mockResolvedValue(true);
+  await launch();
+  await act(async () => { jest.advanceTimersByTime(8_000); });
+  expect(hasText('CognitiveGuard couldn’t finish starting.')).toBe(true);
+  await press('Try again');
+  expect(testNavigationRef.getCurrentRoute()?.name).toBe('Dashboard');
+
+  await act(async () => previous.resolve(false));
+  expect(testNavigationRef.getCurrentRoute()?.name).toBe('Dashboard');
+  expect(appSettings.getOnboardingStep).not.toHaveBeenCalled();
+});
+
+test('permission revocation during startup keeps Dashboard available and guards Usage', async () => {
+  const setup = deferred<boolean>();
+  const previousGrant = deferred<boolean>();
+  appSettings.hasCompletedOnboarding.mockReturnValueOnce(setup.promise);
+  usage.hasUsageAccess.mockReturnValueOnce(previousGrant.promise).mockResolvedValue(false);
+  await launch();
+
+  await act(async () => DeviceEventEmitter.emit('CognitiveGuardUsageAccessChanged'));
+  await act(async () => previousGrant.resolve(true));
+  await act(async () => setup.resolve(true));
+
+  expect(testNavigationRef.getCurrentRoute()?.name).toBe('Dashboard');
+  await press('Usage');
+  expect(hasText('Usage Access required')).toBe(true);
+  expect(hasText('Welcome back!')).toBe(false);
 });
 
 test('refreshes permission state on launch and when navigating to the permission screen', async () => {

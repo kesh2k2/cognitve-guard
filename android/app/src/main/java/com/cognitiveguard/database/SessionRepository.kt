@@ -2,6 +2,10 @@ package com.cognitiveguard.database
 
 import android.content.ContentValues
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import com.cognitiveguard.UsageTimeRange
+import com.cognitiveguard.mergeUsageRanges
+import com.cognitiveguard.verifiedUsageRanges
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
@@ -107,7 +111,6 @@ class SessionRepository(context: Context) {
             "Session duration must be positive."
         }
 
-        validateDate(session.usageDate)
     }
 
     /**
@@ -116,19 +119,25 @@ class SessionRepository(context: Context) {
      */
     internal fun saveSessions(
         sessions: List<AppUsageSession>,
+        observed: List<UsageTimeRange>,
         verifyAccess: () -> Unit
     ): List<AppUsageSession> {
-        if (sessions.isEmpty()) return emptyList()
+        if (sessions.isEmpty() && observed.isEmpty()) return emptyList()
 
         val sorted = sessions.distinct().sortedBy { it.startTimestamp }
+        val start = minOf(sorted.firstOrNull()?.startTimestamp ?: Long.MAX_VALUE,
+            observed.firstOrNull()?.start ?: Long.MAX_VALUE)
+        val end = maxOf(sorted.maxOfOrNull { it.endTimestamp } ?: 0L, observed.lastOrNull()?.end ?: 0L)
         sorted.forEach(::validateSession)
+        sorted.map { it.usageDate }.distinct().forEach(::validateDate)
         val db = database.writableDatabase
         db.beginTransaction()
         return try {
             verifyAccess()
             val existing = querySessions(
                 "start_timestamp < ? AND end_timestamp > ?",
-                arrayOf(sorted.maxOf { it.endTimestamp }.toString(), sorted.first().startTimestamp.toString())
+                arrayOf(end.toString(), start.toString()),
+                recent = true
             )
             val plan = planCompletedSessionInserts(sorted, existing)
             verifyAccess()
@@ -144,6 +153,7 @@ class SessionRepository(context: Context) {
                 }
                 db.insertOrThrow(table, null, values)
             }
+            saveObservedCoverage(db, verifiedUsageRanges(observed, sorted, existing, plan.conflicts))
             verifyAccess()
             db.setTransactionSuccessful()
             plan.conflicts
@@ -152,12 +162,46 @@ class SessionRepository(context: Context) {
         }
     }
 
+    internal fun observedCoverage(start: Long, end: Long): List<UsageTimeRange> =
+        coverageRows(database.readableDatabase, start, end).mapNotNull { it.clip(start, end) }
+
+    private fun coverageRows(db: SQLiteDatabase, start: Long, end: Long): List<UsageTimeRange> {
+        val tableName = CognitiveGuardDatabase.TABLE_USAGE_COVERAGE
+        return db.query(tableName, arrayOf("start_ms", "end_ms"), "start_ms <= ? AND end_ms >= ?",
+            arrayOf(end.toString(), start.toString()), null, null, "start_ms ASC").use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(UsageTimeRange(cursor.getLong(0), cursor.getLong(1)))
+            }
+        }
+    }
+
+    private fun saveObservedCoverage(db: SQLiteDatabase, observed: List<UsageTimeRange>) {
+        if (observed.isEmpty()) return
+        val previous = coverageRows(db, observed.first().start, observed.last().end)
+        val merged = mergeUsageRanges(previous + observed)
+        if (previous == merged) return
+        val tableName = CognitiveGuardDatabase.TABLE_USAGE_COVERAGE
+        val oldRows = previous.toSet()
+        val newRows = merged.toSet()
+        for (row in oldRows - newRows) {
+            db.delete(tableName, "start_ms = ?", arrayOf(row.start.toString()))
+        }
+        for (row in newRows - oldRows) {
+            val values = ContentValues().apply {
+                put("start_ms", row.start)
+                put("end_ms", row.end)
+            }
+            db.insertOrThrow(tableName, null, values)
+        }
+    }
+
     /**
      * Internal session retrieval function.
      */
     private fun querySessions(
         selection: String,
-        selectionArgs: Array<String>
+        selectionArgs: Array<String>,
+        recent: Boolean = false
     ): List<AppUsageSession> {
 
         val db = database.readableDatabase
@@ -166,7 +210,7 @@ class SessionRepository(context: Context) {
             mutableListOf<AppUsageSession>()
 
         db.query(
-            table,
+            if (recent) "$table INDEXED BY ${CognitiveGuardDatabase.INDEX_SESSION_END}" else table,
             arrayOf(
                 "package_name",
                 "start_timestamp",
@@ -235,7 +279,8 @@ class SessionRepository(context: Context) {
     internal fun getSessionsOverlapping(start: Long, end: Long, packageName: String?): List<AppUsageSession> {
         val bounds = arrayOf(end.toString(), start.toString())
         val range = "start_timestamp < ? AND end_timestamp > ?"
-        return if (packageName == null) querySessions(range, bounds)
+        val recent = start >= System.currentTimeMillis() - 62 * 86_400_000L
+        return if (packageName == null) querySessions(range, bounds, recent)
         else querySessions("package_name = ? AND $range", arrayOf(packageName, *bounds))
     }
 

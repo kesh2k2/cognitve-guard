@@ -15,10 +15,12 @@ import {
   checkUsageAccessPermission,
 } from './permissionStatus';
 import type { PermissionStatus } from './permissionStatus';
+import {invalidateUsageSnapshots} from '../usage/usageRangeService';
 
 type PermissionContextValue = {
   permissions: PermissionStatus | null;
   usageAccess: boolean | null;
+  usageHistoryRevision: number;
   refreshPermissions: (afterChange?: boolean) => Promise<void>;
 };
 
@@ -27,6 +29,7 @@ const PermissionContext = createContext<PermissionContextValue | null>(null);
 export function PermissionProvider({ children }: React.PropsWithChildren) {
   const [optional, setOptional] = useState<Omit<PermissionStatus, 'usageAccess'> | null>(null);
   const [usageAccess, setUsageAccess] = useState<boolean | null>(null);
+  const [usageHistoryRevision, setUsageHistoryRevision] = useState(0);
   const usageRead = useRef<Promise<void> | null>(null);
   const optionalRead = useRef<Promise<void> | null>(null);
   const mounted = useRef(false);
@@ -73,6 +76,7 @@ export function PermissionProvider({ children }: React.PropsWithChildren) {
     active.current = appState === 'active' || appState === null;
 
     const invalidateUsage = () => {
+      invalidateUsageSnapshots();
       usageRead.current = null;
       setUsageAccess(null);
     };
@@ -88,15 +92,21 @@ export function PermissionProvider({ children }: React.PropsWithChildren) {
       invalidateUsage();
       refreshUsageAccess();
     });
+    const historySubscription = DeviceEventEmitter.addListener('CognitiveGuardUsageHistoryChanged', () => {
+      invalidateUsageSnapshots();
+      setUsageHistoryRevision(revision => revision + 1);
+    });
     refreshPermissions();
 
     return () => {
+      invalidateUsageSnapshots();
       mounted.current = false;
       active.current = false;
       usageRead.current = null;
       optionalRead.current = null;
       appStateSubscription.remove();
       usageSubscription.remove();
+      historySubscription.remove();
     };
   }, [refreshPermissions, refreshUsageAccess]);
 
@@ -104,9 +114,10 @@ export function PermissionProvider({ children }: React.PropsWithChildren) {
     () => ({
       permissions: optional === null ? null : {...optional, usageAccess: usageAccess === true},
       usageAccess,
+      usageHistoryRevision,
       refreshPermissions,
     }),
-    [optional, usageAccess, refreshPermissions],
+    [optional, usageAccess, usageHistoryRevision, refreshPermissions],
   );
   return (
     <PermissionContext.Provider value={value}>

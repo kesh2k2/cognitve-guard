@@ -7,9 +7,11 @@ export async function hasCompletedOnboarding(): Promise<boolean> {
   if (Platform.OS !== 'android') {
     return false;
   }
-  return (
-    (await NativeModules.AppSettingsModule?.hasCompletedOnboarding()) === true
-  );
+  const completed: unknown = await NativeModules.AppSettingsModule?.hasCompletedOnboarding?.();
+  if (typeof completed !== 'boolean') {
+    throw new Error('Onboarding status is unavailable.');
+  }
+  return completed;
 }
 
 export async function completeOnboarding(): Promise<void> {

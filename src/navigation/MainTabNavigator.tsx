@@ -1,15 +1,12 @@
-import React, {useEffect} from 'react';
+import React from 'react';
 import {
   Text,
   View,
   StyleSheet,
   Platform,
-  DeviceEventEmitter,
 } from 'react-native';
 
 import {createBottomTabNavigator} from '@react-navigation/bottom-tabs';
-import {useNavigation} from '@react-navigation/native';
-import type {NativeStackNavigationProp} from '@react-navigation/native-stack';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 
 import colors from '../theme/colors';
@@ -17,7 +14,7 @@ import typography from '../theme/typography';
 
 import UsageTestScreen from '../screens/usage/UsageTestScreen';
 
-import type {MainTabParamList, RootStackParamList} from './types';
+import type {MainTabParamList} from './types';
 
 const Tab =
   createBottomTabNavigator<MainTabParamList>();
@@ -181,13 +178,6 @@ function TabIcon({
 
 function MainTabNavigator() {
   const insets = useSafeAreaInsets();
-  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  useEffect(() => {
-    const launcher = DeviceEventEmitter.addListener('CognitiveGuardLauncherOpened', () => {
-      navigation.reset({index: 0, routes: [{name: 'Main'}]});
-    });
-    return () => launcher.remove();
-  }, [navigation]);
 
   const bottomInset =
     Platform.OS === 'android'

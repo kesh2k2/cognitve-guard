@@ -1,5 +1,8 @@
 import {getUsageDayTotalsSnapshot, formatLocalDate} from './usageHistoryService';
 import type {HistoricalAppUsage, UsageDayTotalsSnapshot} from './usageHistoryService';
+import {compareUsagePeriods, comparisonDateRange} from './usageComparisonService';
+import type {UsageComparison} from './usageComparisonService';
+import {getUsageRangeSnapshot} from './usageRangeService';
 
 export type AnalyticsPeriod = 'today' | 'week' | 'month';
 export type DailyAnalytics = {
@@ -67,14 +70,13 @@ export function calculateAppAnalytics(
   period: AnalyticsPeriod,
   now = new Date(),
   todayCoverage?: UsageDayTotalsSnapshot['todayCoverage'],
+  comparison: UsageComparison | null = null,
 ) {
   if (!packageName.trim()) throw new Error('Package name is required.');
   const count = PERIOD_DAYS[period];
   const today = formatLocalDate(now);
   const dates = Array.from({length: count}, (_,i) => dateAt(now, i-count+1));
-  const previousDates = Array.from({length: count}, (_,i) => dateAt(now, i-2*count+1));
   const daily = buildDays(records, dates, packageName, today, todayCoverage);
-  const previous = buildDays(records, previousDates, packageName, today);
   const recorded = daily.filter(day => day.usageMs !== null);
   const totalUsageMs = recorded.reduce((sum,day) => sum+(day.usageMs ?? 0),0);
   const completedDays = recorded.filter(day => day.source === 'usage-events' || day.source === 'saved-sessions');
@@ -82,12 +84,7 @@ export function calculateAppAnalytics(
   const allAppsUsageMs = recorded.reduce((sum,day) => sum+(day.totalUsageMs ?? 0),0);
   const averageDailyMs = recorded.length ? totalUsageMs / recorded.length : null;
   const highestDay = recorded.reduce<DailyAnalytics | null>((best,day) => (day.usageMs ?? 0) > (best?.usageMs ?? 0) ? day : best, null);
-  const completed = daily.filter(day => !day.isToday);
-  const previousCompleted = previous.slice(0, completed.length);
-  const comparable = completed.length > 0 && [...completed,...previousCompleted].every(day => day.usageMs !== null);
-  const currentComparableMs = completed.reduce((sum,day) => sum+(day.usageMs ?? 0),0);
-  const previousComparableMs = previousCompleted.reduce((sum,day) => sum+(day.usageMs ?? 0),0);
-  const growthPercent = comparable && previousComparableMs > 0 ? (currentComparableMs-previousComparableMs)/previousComparableMs*100 : null;
+  const growthPercent = comparison?.coverage === 'complete' ? comparison.change?.percentChange ?? null : null;
   // Projection uses the last seven completed calendar days, independently of selected period.
   const projectionDates = Array.from({length: 7}, (_,i) => dateAt(now,i-7));
   const projectionDays = buildDays(records,projectionDates,packageName,today);
@@ -115,7 +112,7 @@ export function calculateAppAnalytics(
     studySessionEquivalent: recorded.length ? Math.floor(totalUsageMs/1800000) : null,
     recordedDays: recorded.length, expectedDays: count, missingDays: count-recorded.length,
     activeDays: recorded.filter(day => (day.usageMs ?? 0)>0).length,
-    comparisonDays: comparable ? completed.length : 0,
+    comparisonDays: comparison?.matchedDays ?? 0, comparison,
     insights,
   };
 }
@@ -125,6 +122,25 @@ export type AppAnalytics = ReturnType<typeof calculateAppAnalytics> & {snapshotA
 export async function getAppAnalytics(packageName: string, period: AnalyticsPeriod): Promise<AppAnalytics> {
   const lookback = Math.max(7, PERIOD_DAYS[period] * 2 - 1);
   const now = new Date();
+  const comparisonPeriod = period === 'today' ? 'today' : period === 'week' ? 'rolling-7' : 'rolling-30';
+  const rangeAt = (date: Date) => {
+    const comparison = comparisonDateRange(comparisonPeriod, date);
+    const projectionStart = dateAt(date, -lookback);
+    return {...comparison, startDate: projectionStart < comparison.startDate ? projectionStart : comparison.startDate};
+  };
+  const range = rangeAt(now);
+  let canonical = await getUsageRangeSnapshot(range.startDate, range.endDate, true);
+  if (canonical && canonical.localDate !== range.endDate) {
+    const next = rangeAt(new Date(canonical.snapshotAtMs));
+    canonical = await getUsageRangeSnapshot(next.startDate, next.endDate, true);
+  }
+  if (canonical?.records) {
+    return {
+      ...calculateAppAnalytics(canonical.records, packageName, period, new Date(canonical.snapshotAtMs),
+        canonical.todayCoverage, compareUsagePeriods(canonical, comparisonPeriod, packageName)),
+      snapshotAtMs: canonical.snapshotAtMs,
+    };
+  }
   let snapshot = await getUsageDayTotalsSnapshot(dateAt(now, -lookback), formatLocalDate(now));
   if (snapshot.snapshotAtMs !== null && snapshot.localDate !== formatLocalDate(now)) {
     const at = new Date(snapshot.snapshotAtMs);

@@ -104,7 +104,7 @@ const validatePackageName = (
 /**
  * Validate a session returned by the native module.
  */
-const isValidSession = (
+export const isValidSession = (
   value: unknown,
 ): value is AppUsageSession => {
   if (!value || typeof value !== 'object') {

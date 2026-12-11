@@ -1,12 +1,13 @@
 import React from 'react';
 import {StatusBar, StyleSheet, View} from 'react-native';
-import {SafeAreaProvider} from 'react-native-safe-area-context';
+import {SafeAreaProvider, initialWindowMetrics} from 'react-native-safe-area-context';
 
 import AppNavigator from './src/navigation/AppNavigator';
+import colors from './src/theme/colors';
 
 function App() {
   return (
-    <SafeAreaProvider>
+    <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       <View style={styles.container}>
         <StatusBar barStyle="dark-content" />
 
@@ -19,7 +20,7 @@ function App() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F8FBF9',
+    backgroundColor: colors.background,
   },
 });
 

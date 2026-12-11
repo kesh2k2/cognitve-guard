@@ -16,7 +16,7 @@ function UsageAccessGate({
   children,
   onGoBack,
 }: React.PropsWithChildren<{ onGoBack?: () => void }>) {
-  const { usageAccess } = usePermissions();
+  const { usageAccess, usageHistoryRevision } = usePermissions();
   const insets = useSafeAreaInsets();
   const openingSettings = useRef(false);
 
@@ -33,7 +33,7 @@ function UsageAccessGate({
   };
 
   if (usageAccess === true) {
-    return <>{children}</>;
+    return <React.Fragment key={usageHistoryRevision}>{children}</React.Fragment>;
   }
 
   return (

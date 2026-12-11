@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, Text } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { NavigationContainer } from '@react-navigation/native';
 
@@ -33,12 +33,26 @@ import {
   hasCompletedOnboarding,
 } from '../services/permissions/onboardingService';
 import type { OnboardingStep } from '../services/permissions/onboardingService';
+import StartupScreen from '../screens/startup/StartupScreen';
+import type { StartupStatus } from '../screens/startup/StartupScreen';
 import colors from '../theme/colors';
 
 import type { RootStackParamList } from './types';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const onboardingSteps: OnboardingStep[] = ['Welcome', 'HowItWorks', 'PrivacyFirst', 'PermissionIntro'];
+const STARTUP_TIMEOUT_MS = 8_000;
+
+type Destination = {
+  completed: boolean;
+  step: OnboardingStep;
+  generation: number;
+};
+
+const styles = StyleSheet.create({
+  root: {flex: 1, backgroundColor: colors.background},
+  navigator: {flex: 1},
+});
 
 function renderUsageAccess({
   children,
@@ -52,70 +66,19 @@ function renderUsageAccess({
   );
 }
 
-function ApplicationStack() {
-  const { refreshPermissions } = usePermissions();
-  const [onboardingComplete, setOnboardingComplete] = useState<boolean | null>(
-    null,
-  );
-  const [initialStep, setInitialStep] = useState<OnboardingStep>('Welcome');
-  const [startupError, setStartupError] = useState(false);
-  const [startupAttempt, setStartupAttempt] = useState(0);
-  const mounted = useRef(false);
-
-  useEffect(() => {
-    mounted.current = true;
-    let current = true;
-    hasCompletedOnboarding()
-      .then(async completed => {
-        const step = completed ? 'Welcome' : await getOnboardingStep();
-        if (current) {
-          setInitialStep(step);
-          setOnboardingComplete(completed);
-        }
-      })
-      .catch(error => {
-        console.error('Failed to read onboarding completion:', error);
-        if (current) {
-          setStartupError(true);
-        }
-      });
-    return () => {
-      current = false;
-      mounted.current = false;
-    };
-  }, [startupAttempt]);
-
-  const finishOnboarding = useCallback(async () => {
-    await completeOnboarding();
-    if (mounted.current) {
-      setOnboardingComplete(true);
-    }
-  }, []);
-
-  const refreshOnNavigation = useCallback(() => {
-    refreshPermissions();
-  }, [refreshPermissions]);
-
-  if (onboardingComplete === null) {
-    if (startupError) {
-      return (
-        <Pressable accessibilityRole="button" onPress={() => {
-          setStartupError(false);
-          setStartupAttempt(attempt => attempt + 1);
-        }}>
-          <Text>Unable to open CognitiveGuard. Tap to retry.</Text>
-        </Pressable>
-      );
-    }
-    return (
-      <ActivityIndicator
-        color={colors.primary}
-        accessibilityLabel="Loading CognitiveGuard"
-      />
-    );
-  }
-
-  const stepIndex = onboardingSteps.indexOf(initialStep);
+function ApplicationRoutes({
+  destination,
+  onComplete,
+  onStateChange,
+  onReady,
+}: {
+  destination: Destination;
+  onComplete: () => Promise<void>;
+  onStateChange: () => void;
+  onReady: () => void;
+}) {
+  const onboardingComplete = destination.completed;
+  const stepIndex = onboardingSteps.indexOf(destination.step);
   const initialState = !onboardingComplete && stepIndex > 0
     ? {routes: [{name: 'Auth', state: {
       index: stepIndex,
@@ -123,16 +86,13 @@ function ApplicationStack() {
     }}]}
     : undefined;
   return (
-    <NavigationContainer initialState={initialState} onStateChange={refreshOnNavigation}>
+    <NavigationContainer initialState={initialState} onStateChange={onStateChange} onReady={onReady}>
       <Stack.Navigator
         initialRouteName={onboardingComplete ? 'Main' : 'Auth'}
-        screenOptions={{
-          headerShown: false,
-        }}
-      >
+        screenOptions={{headerShown: false}}>
         {!onboardingComplete ? (
           <Stack.Screen name="Auth">
-            {() => <AuthNavigator onComplete={finishOnboarding} />}
+            {() => <AuthNavigator onComplete={onComplete} />}
           </Stack.Screen>
         ) : (
           <>
@@ -217,6 +177,114 @@ function ApplicationStack() {
         )}
       </Stack.Navigator>
     </NavigationContainer>
+  );
+}
+
+function ApplicationStack() {
+  const { refreshPermissions } = usePermissions();
+  const [destination, setDestination] = useState<Destination | null>(null);
+  const [startupMode, setStartupMode] = useState<'launch' | 'completion' | null>('launch');
+  const [status, setStatus] = useState<StartupStatus>('checking');
+  const [navigationReady, setNavigationReady] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const mounted = useRef(false);
+  const generation = useRef(0);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  useEffect(() => {
+    const current = ++generation.current;
+    let active = true;
+    const isCurrent = () => active && generation.current === current;
+    async function readSetup() {
+      try {
+        const completed = await hasCompletedOnboarding();
+        if (!isCurrent()) return;
+        if (!completed) setStatus('reading-setup');
+        const step = completed ? 'Welcome' : await getOnboardingStep();
+        if (!isCurrent()) return;
+        setStatus(completed ? 'returning' : 'opening-setup');
+        setDestination({completed, step, generation: current});
+      } catch {
+        if (isCurrent()) setStatus('error');
+      }
+    }
+    readSetup();
+    return () => { active = false; };
+  }, [attempt]);
+
+  const startupFailed = status === 'error';
+  // Mount onboarding after the overlay leaves so its own entrance stays visible.
+  const handoffReady = destination !== null && (!destination.completed || navigationReady);
+  useEffect(() => {
+    if (startupMode === null || handoffReady || startupFailed) return;
+    const timeout = setTimeout(() => {
+      generation.current++;
+      setDestination(null);
+      setStatus('error');
+    }, STARTUP_TIMEOUT_MS);
+    return () => clearTimeout(timeout);
+  }, [attempt, handoffReady, startupFailed, startupMode]);
+
+  const retryStartup = useCallback(() => {
+    setStartupMode('launch');
+    setNavigationReady(false);
+    setStatus('checking');
+    setAttempt(value => value + 1);
+  }, []);
+
+  const finishStartup = useCallback(() => setStartupMode(null), []);
+
+  const finishOnboarding = useCallback(async () => {
+    await completeOnboarding();
+    if (mounted.current) {
+      const current = ++generation.current;
+      setNavigationReady(false);
+      setStatus('completed');
+      setStartupMode('completion');
+      setDestination({completed: true, step: 'Welcome', generation: current});
+    }
+  }, []);
+
+  const refreshOnNavigation = useCallback(() => {
+    refreshPermissions();
+  }, [refreshPermissions]);
+
+  const startupVisible = startupMode !== null;
+  const onboardingComplete = destination?.completed === true;
+  return (
+    <View style={styles.root}>
+      {destination && (destination.completed || !startupVisible) && (
+        <View
+          style={styles.navigator}
+          pointerEvents={startupVisible ? 'none' : 'auto'}
+          importantForAccessibility={startupVisible ? 'no-hide-descendants' : 'auto'}
+          accessibilityElementsHidden={startupVisible}>
+          <ApplicationRoutes
+            key={onboardingComplete ? 'main' : 'auth'}
+            destination={destination}
+            onComplete={finishOnboarding}
+            onStateChange={refreshOnNavigation}
+            onReady={() => {
+              if (generation.current === destination.generation) setNavigationReady(true);
+            }}
+          />
+        </View>
+      )}
+      {startupMode !== null && (
+        <StartupScreen
+          key={startupMode}
+          mode={startupMode}
+          status={status}
+          ready={handoffReady}
+          onFinished={finishStartup}
+          onRetry={retryStartup}
+        />
+      )}
+    </View>
   );
 }
 
