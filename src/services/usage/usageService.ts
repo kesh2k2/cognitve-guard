@@ -8,6 +8,8 @@ export type AppUsage = {
   totalTimeInForeground: number;
   firstTimeStamp: number;
   lastTimeStamp: number;
+  completedMs?: number;
+  provisionalMs?: number;
 };
 
 const {UsageStatsModule} = NativeModules;
@@ -37,104 +39,130 @@ const EXCLUDED_PACKAGES = new Set([
   'com.samsung.accessibility',
 ]);
 
-/**
- * Get today's application usage from Android.
- *
- * The data is:
- * - filtered
- * - sorted by usage time
- * - limited to meaningful foreground usage
- * - enriched with application names and icons
- */
-export const getTodayUsage =
-  async (): Promise<AppUsage[]> => {
-    if (Platform.OS !== 'android') {
-      return [];
+export type UsageSnapshot =
+  | {
+      status: 'observed' | 'partial' | 'unavailable';
+      apps: AppUsage[];
+      appAttributedMs: number;
+      elapsedActiveMs: number | null;
+      hasOverlap: boolean;
+      snapshotAtMs?: number;
+      localDate?: string;
+      source?: 'usage-events' | 'legacy-live-estimate';
     }
+  | {status: 'permission-denied' | 'permission-revoked' | 'error'};
 
-    try {
-      if (!UsageStatsModule) {
-        console.error(
-          'UsageStatsModule is not available.',
-        );
+function cleanUsage(data: AppUsage[]): AppUsage[] {
+  return data
+    .filter(
+      app =>
+        app?.packageName &&
+        !EXCLUDED_PACKAGES.has(app.packageName) &&
+        Number.isFinite(Number(app.totalTimeInForeground)) &&
+        Number(app.totalTimeInForeground) > 0,
+    )
+    .map(app => ({
+      packageName: app.packageName,
+      appName:
+        typeof app.appName === 'string' ? app.appName.trim() || undefined : undefined,
+      appIcon:
+        typeof app.appIcon === 'string' && app.appIcon.trim() ? app.appIcon : undefined,
+      totalTimeInForeground: Number(app.totalTimeInForeground),
+      firstTimeStamp: Number(app.firstTimeStamp),
+      lastTimeStamp: Number(app.lastTimeStamp),
+      ...(typeof app.completedMs === 'number' && {completedMs: app.completedMs}),
+      ...(typeof app.provisionalMs === 'number' && {provisionalMs: app.provisionalMs}),
+    }))
+    .sort((a, b) => b.totalTimeInForeground - a.totalTimeInForeground);
+}
 
-        return [];
-      }
+function isDuration(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
 
-      const usageData =
-        await UsageStatsModule.getTodayUsage();
+function isSnapshotApp(value: unknown): value is AppUsage {
+  if (typeof value !== 'object' || value === null) return false;
+  const app = value as Partial<AppUsage>;
+  return (
+    typeof app.packageName === 'string' &&
+    app.packageName.trim().length > 0 &&
+    !EXCLUDED_PACKAGES.has(app.packageName) &&
+    isDuration(app.firstTimeStamp) &&
+    isDuration(app.lastTimeStamp) &&
+    isDuration(app.totalTimeInForeground) &&
+    app.totalTimeInForeground > 0 &&
+    app.lastTimeStamp - app.firstTimeStamp >= app.totalTimeInForeground &&
+    isDuration(app.completedMs) &&
+    isDuration(app.provisionalMs) &&
+    app.completedMs + app.provisionalMs === app.totalTimeInForeground
+  );
+}
 
-      if (!Array.isArray(usageData)) {
-        console.error(
-          'Invalid usage data received from Android.',
-        );
-
-        return [];
-      }
-
-      const cleanedUsage: AppUsage[] =
-        usageData
-          .filter((app: AppUsage) => {
-            if (!app || !app.packageName) {
-              return false;
-            }
-
-            if (
-              EXCLUDED_PACKAGES.has(
-                app.packageName,
-              )
-            ) {
-              return false;
-            }
-
-            return (
-              app.totalTimeInForeground > 0
-            );
-          })
-          .map((app: AppUsage) => ({
-            packageName: app.packageName,
-
-            appName:
-              typeof app.appName === 'string' &&
-              app.appName.trim().length > 0
-                ? app.appName.trim()
-                : undefined,
-
-            appIcon:
-              typeof app.appIcon === 'string' &&
-              app.appIcon.trim().length > 0
-                ? app.appIcon
-                : undefined,
-
-            totalTimeInForeground:
-              Number(
-                app.totalTimeInForeground,
-              ),
-            firstTimeStamp:
-              Number(app.firstTimeStamp),
-            lastTimeStamp:
-              Number(app.lastTimeStamp),
-          }))
-          .filter(
-            app =>
-              app.totalTimeInForeground > 0,
-          )
-          .sort(
-            (a, b) =>
-              b.totalTimeInForeground -
-              a.totalTimeInForeground,
-          );
-
-      return cleanedUsage;
-    } catch (error: unknown) {
-      console.error(
-        "Failed to get today's app usage:",
-        error,
-      );
-
-      return [];
-    }
+/** Read today's coverage and usage from the same event snapshot. */
+export async function getTodayUsageSnapshot(): Promise<UsageSnapshot> {
+  const unavailable: UsageSnapshot = {
+    status: 'unavailable', apps: [], appAttributedMs: 0, elapsedActiveMs: 0, hasOverlap: false,
   };
+  if (Platform.OS !== 'android' || !UsageStatsModule) {
+    return unavailable;
+  }
+  try {
+    if (typeof UsageStatsModule.getTodayUsageSnapshot !== 'function') {
+      if (typeof UsageStatsModule.getTodayUsage !== 'function' ||
+          typeof UsageStatsModule.hasUsageAccess !== 'function') return unavailable;
+      if (await UsageStatsModule.hasUsageAccess() !== true) return {status: 'permission-denied'};
+      const rows = await UsageStatsModule.getTodayUsage();
+      if (await UsageStatsModule.hasUsageAccess() !== true) return {status: 'permission-revoked'};
+      if (!Array.isArray(rows)) return {status: 'error'};
+      const apps = cleanUsage(rows);
+      const total = getTotalUsageTime(apps);
+      return {
+        status: apps.length ? 'partial' : 'unavailable',
+        apps, appAttributedMs: total, elapsedActiveMs: null, hasOverlap: false,
+        source: 'legacy-live-estimate',
+      };
+    }
+    const result = await UsageStatsModule.getTodayUsageSnapshot();
+    const status = result?.coverage;
+    if (
+      (status !== 'observed' && status !== 'partial' && status !== 'unavailable') ||
+      !Array.isArray(result.apps) ||
+      !result.apps.every(isSnapshotApp) ||
+      !isDuration(result.appAttributedMs) ||
+      !isDuration(result.elapsedActiveMs) ||
+      result.elapsedActiveMs > result.appAttributedMs ||
+      getTotalUsageTime(result.apps) !== result.appAttributedMs ||
+      typeof result.hasOverlap !== 'boolean'
+    ) {
+      return {status: 'error'};
+    }
+    return {
+      status,
+      apps: cleanUsage(result.apps),
+      appAttributedMs: result.appAttributedMs,
+      elapsedActiveMs: result.elapsedActiveMs,
+      hasOverlap: result.hasOverlap,
+      ...(isDuration(result.snapshotAtMs) && {snapshotAtMs: result.snapshotAtMs, source: 'usage-events' as const}),
+      ...(typeof result.localDate === 'string' && {localDate: result.localDate}),
+    };
+  } catch (error) {
+    const code = (error as {code?: string} | null)?.code;
+    if (code === 'USAGE_ACCESS_REQUIRED') return {status: 'permission-denied'};
+    if (code === 'USAGE_ACCESS_REVOKED') return {status: 'permission-revoked'};
+    return {status: 'error'};
+  }
+}
+
+/** Legacy array interface for clients that only consume the list of apps. */
+export async function getTodayUsage(): Promise<AppUsage[]> {
+  if (Platform.OS !== 'android' || !UsageStatsModule) return [];
+  try {
+    const usage = await UsageStatsModule.getTodayUsage();
+    return Array.isArray(usage) ? cleanUsage(usage) : [];
+  } catch {
+    return [];
+  }
+}
 
 /**
  * Calculate total foreground usage

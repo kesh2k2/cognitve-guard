@@ -3,13 +3,11 @@ import React, {
   useCallback,
   useEffect,
   useMemo,
-  useRef,
   useState,
 } from 'react';
 
 import {
   ActivityIndicator,
-  AppState,
   Image,
   Pressable,
   RefreshControl,
@@ -19,9 +17,8 @@ import {
   View,
 } from 'react-native';
 
-import {
-  useIsFocused,
-} from '@react-navigation/native';
+import {useFocusedUsageRefresh} from '../../hooks/useFocusedUsageRefresh';
+import type {UsageRefreshMode} from '../../hooks/useFocusedUsageRefresh';
 
 import {
   useSafeAreaInsets,
@@ -64,7 +61,6 @@ type Props = {
 };
 
 const GREEN = '#145C3C';
-const REFRESH_INTERVAL = 5000;
 
 type DateSelection = {
   periodKey: string;
@@ -119,8 +115,6 @@ export default function SessionTimelineScreen({
 }: Props) {
   const insets = useSafeAreaInsets();
 
-  const focused = useIsFocused();
-
   const {
     packageName,
     appName,
@@ -158,12 +152,6 @@ export default function SessionTimelineScreen({
   const [selection, setSelection] =
     useState<DateSelection | null>(null);
 
-  const mountedRef = useRef(false);
-
-  const runningRef = useRef(false);
-
-  const requestIdRef = useRef(0);
-
   const currentResult =
     result?.key === periodKey
       ? result
@@ -182,151 +170,25 @@ export default function SessionTimelineScreen({
         ? 'Week'
         : 'Month';
 
-  /**
-   * Reuse the existing local
-   * session analytics service.
-   */
-
-  const loadAnalytics = useCallback(
-    async (
-      mode:
-        | 'initial'
-        | 'silent'
-        | 'manual' = 'silent',
-    ) => {
-      if (
-        !mountedRef.current ||
-        !focused ||
-        runningRef.current ||
-        AppState.currentState !== 'active'
-      ) {
-        return;
+  const loadAnalytics = useCallback(async (mode: UsageRefreshMode, isCurrent: () => boolean) => {
+    if (mode === 'focus') setLoading(true);
+    setRefreshing(mode === 'manual');
+    try {
+      const data = await getAppSessionAnalytics(packageName, startDate, endDate);
+      if (!isCurrent()) return;
+      const updatedAt = new Date(data.snapshotAtMs ?? Date.now());
+      setResult({key: periodKey, data, updatedAt});
+      setError(false);
+    } catch {
+      if (isCurrent()) setError(true);
+    } finally {
+      if (isCurrent()) {
+        setLoading(false);
+        setRefreshing(false);
       }
-
-      runningRef.current = true;
-
-      const requestId =
-        ++requestIdRef.current;
-
-      if (mode === 'initial') {
-        setLoading(true);
-      }
-
-      if (mode === 'manual') {
-        setRefreshing(true);
-      }
-
-      try {
-        const data =
-          await getAppSessionAnalytics(
-            packageName,
-            startDate,
-            endDate,
-          );
-
-        if (
-          !mountedRef.current ||
-          requestId !== requestIdRef.current
-        ) {
-          return;
-        }
-
-        setResult({
-          key: periodKey,
-          data,
-          updatedAt: new Date(),
-        });
-
-        setError(false);
-
-      } catch (err) {
-        if (
-          mountedRef.current &&
-          requestId === requestIdRef.current
-        ) {
-          setError(true);
-
-          console.error(
-            'Unable to load session timeline:',
-            err,
-          );
-        }
-
-      } finally {
-        if (
-          requestId === requestIdRef.current
-        ) {
-          runningRef.current = false;
-
-          if (mountedRef.current) {
-            setLoading(false);
-            setRefreshing(false);
-          }
-        }
-      }
-    },
-    [
-      focused,
-      packageName,
-      startDate,
-      endDate,
-      periodKey,
-    ],
-  );
-
-  /**
-   * Refresh only while the screen
-   * is focused and the app is active.
-   */
-
-  useEffect(() => {
-    if (!focused) {
-      return;
     }
-
-    mountedRef.current = true;
-
-    runningRef.current = false;
-
-    setLoading(true);
-    setRefreshing(false);
-    setError(false);
-
-    void loadAnalytics('initial');
-
-    const interval = setInterval(
-      () => {
-        if (
-          AppState.currentState === 'active'
-        ) {
-          void loadAnalytics('silent');
-        }
-      },
-      REFRESH_INTERVAL,
-    );
-
-    const subscription =
-      AppState.addEventListener(
-        'change',
-        state => {
-          if (state === 'active') {
-            void loadAnalytics('silent');
-          }
-        },
-      );
-
-    return () => {
-      mountedRef.current = false;
-
-      requestIdRef.current += 1;
-
-      runningRef.current = false;
-
-      clearInterval(interval);
-
-      subscription.remove();
-    };
-  }, [focused, loadAnalytics]);
+  }, [packageName, startDate, endDate, periodKey]);
+  const handleRefresh = useFocusedUsageRefresh(loadAnalytics);
 
   useEffect(() => {
     setIconFailed(false);
@@ -454,9 +316,7 @@ export default function SessionTimelineScreen({
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
-            onRefresh={() =>
-              void loadAnalytics('manual')
-            }
+            onRefresh={handleRefresh}
             tintColor={GREEN}
             colors={[GREEN]}
           />
@@ -581,9 +441,7 @@ export default function SessionTimelineScreen({
 
             <Pressable
               accessibilityRole="button"
-              onPress={() =>
-                void loadAnalytics('manual')
-              }
+              onPress={handleRefresh}
               style={({pressed}) => [
                 s.retryButton,
                 pressed && s.pressed,

@@ -11,6 +11,13 @@ export type AppUsageSession = {
   startTimestamp: number;
   endTimestamp: number;
   durationMs: number;
+  source?: 'usage-events' | 'saved-sessions';
+};
+
+export type CompletedUsageSnapshot = {
+  snapshotAtMs: number | null;
+  todayCoverage: 'observed' | 'partial' | 'unavailable';
+  sessions: AppUsageSession[];
 };
 
 /**
@@ -211,6 +218,30 @@ export const getAppSessions = async (
     endDate,
   );
 };
+
+/** Same completed intervals as the array APIs, with snapshot time and coverage. */
+export async function getCompletedUsageSnapshot(
+  startDate: string,
+  endDate: string,
+  packageName?: string,
+): Promise<CompletedUsageSnapshot> {
+  validateDateRange(startDate, endDate);
+  if (packageName !== undefined) validatePackageName(packageName);
+  const native = getNativeModule();
+  if (typeof native.getCompletedUsageSnapshot !== 'function') {
+    const sessions = packageName === undefined
+      ? await getUsageSessions(startDate, endDate)
+      : await getAppSessions(packageName, startDate, endDate);
+    return {sessions, snapshotAtMs: null, todayCoverage: 'unavailable'};
+  }
+  const result = await native.getCompletedUsageSnapshot(startDate, endDate, packageName ?? null);
+  if (!Number.isSafeInteger(result?.snapshotAtMs) ||
+      !['observed', 'partial', 'unavailable'].includes(result?.todayCoverage) ||
+      !Array.isArray(result?.sessions) || !result.sessions.every(isValidSession)) {
+    throw new Error('Invalid completed session snapshot.');
+  }
+  return result;
+}
 
 /**
  * Get application-specific session statistics.

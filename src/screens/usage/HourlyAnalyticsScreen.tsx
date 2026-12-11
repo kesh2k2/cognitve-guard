@@ -2,13 +2,11 @@
 import React, {
   useCallback,
   useEffect,
-  useRef,
   useState,
 } from 'react';
 
 import {
   ActivityIndicator,
-  AppState,
   Image,
   Pressable,
   RefreshControl,
@@ -18,9 +16,8 @@ import {
   View,
 } from 'react-native';
 
-import {
-  useIsFocused,
-} from '@react-navigation/native';
+import {useFocusedUsageRefresh} from '../../hooks/useFocusedUsageRefresh';
+import type {UsageRefreshMode} from '../../hooks/useFocusedUsageRefresh';
 
 import {
   useSafeAreaInsets,
@@ -54,15 +51,12 @@ type Props = NativeStackScreenProps<
 
 const GREEN = '#145C3C';
 
-const REFRESH_INTERVAL = 5000;
 
 function HourlyAnalyticsScreen({
   route,
   navigation,
 }: Props) {
   const insets = useSafeAreaInsets();
-
-  const focused = useIsFocused();
 
   const {
     packageName,
@@ -91,12 +85,6 @@ function HourlyAnalyticsScreen({
   const [lastUpdated, setLastUpdated] =
     useState<Date | null>(null);
 
-  const mountedRef = useRef(false);
-
-  const runningRef = useRef(false);
-
-  const requestIdRef = useRef(0);
-
   const periodLabel =
     period === 'today'
       ? 'Today'
@@ -104,153 +92,30 @@ function HourlyAnalyticsScreen({
         ? 'Week'
         : 'Month';
 
-  /**
-   * Load recorded session analytics.
-   *
-   * Existing local analytics services are reused.
-   * No external network requests are required.
-   */
-
-  const loadAnalytics = useCallback(
-    async (
-      mode: 'initial' | 'silent' | 'manual' =
-        'silent',
-    ) => {
-      if (
-        !mountedRef.current ||
-        !focused ||
-        runningRef.current ||
-        AppState.currentState !== 'active'
-      ) {
-        return;
+  const loadAnalytics = useCallback(async (mode: UsageRefreshMode, isCurrent: () => boolean) => {
+    if (mode === 'focus') setLoading(true);
+    setRefreshing(mode === 'manual');
+    try {
+      const data = await getAppSessionAnalytics(packageName, startDate, endDate);
+      if (!isCurrent()) return;
+      const updatedAt = new Date(data.snapshotAtMs ?? Date.now());
+      setAnalytics(data);
+      setLastUpdated(updatedAt);
+      setError(false);
+    } catch {
+      if (isCurrent()) setError(true);
+    } finally {
+      if (isCurrent()) {
+        setLoading(false);
+        setRefreshing(false);
       }
-
-      runningRef.current = true;
-
-      const requestId =
-        ++requestIdRef.current;
-
-      if (mode === 'initial') {
-        setLoading(true);
-      }
-
-      if (mode === 'manual') {
-        setRefreshing(true);
-      }
-
-      try {
-        const result =
-          await getAppSessionAnalytics(
-            packageName,
-            startDate,
-            endDate,
-          );
-
-        if (
-          !mountedRef.current ||
-          requestId !== requestIdRef.current
-        ) {
-          return;
-        }
-
-        setAnalytics(result);
-
-        setLastUpdated(new Date());
-
-        setError(false);
-
-      } catch (err) {
-        if (
-          mountedRef.current &&
-          requestId === requestIdRef.current
-        ) {
-          setError(true);
-
-          console.error(
-            'Unable to load hourly analytics:',
-            err,
-          );
-        }
-
-      } finally {
-        if (
-          requestId === requestIdRef.current
-        ) {
-          runningRef.current = false;
-
-          if (mountedRef.current) {
-            setLoading(false);
-            setRefreshing(false);
-          }
-        }
-      }
-    },
-    [
-      focused,
-      packageName,
-      startDate,
-      endDate,
-    ],
-  );
-
-  /**
-   * Automatically refresh only while
-   * this screen is focused.
-   */
-
-  useEffect(() => {
-    if (!focused) {
-      return;
     }
-
-    mountedRef.current = true;
-
-    runningRef.current = false;
-
-    setAnalytics(null);
-    setLastUpdated(null);
-    setLoading(true);
-    setRefreshing(false);
-    setError(false);
-
-    void loadAnalytics('initial');
-
-    const interval = setInterval(() => {
-      if (AppState.currentState === 'active') {
-        void loadAnalytics('silent');
-      }
-    }, REFRESH_INTERVAL);
-
-    const subscription =
-      AppState.addEventListener(
-        'change',
-        state => {
-          if (state === 'active') {
-            void loadAnalytics('silent');
-          }
-        },
-      );
-
-    return () => {
-      mountedRef.current = false;
-
-      requestIdRef.current += 1;
-
-      runningRef.current = false;
-
-      clearInterval(interval);
-
-      subscription.remove();
-    };
-  }, [focused, loadAnalytics]);
+  }, [packageName, startDate, endDate]);
+  const handleRefresh = useFocusedUsageRefresh(loadAnalytics);
 
   useEffect(() => {
     setIconFailed(false);
   }, [appIcon, packageName]);
-
-  const handleRefresh = () => {
-    void loadAnalytics('manual');
-  };
 
   return (
     <View
@@ -455,9 +320,7 @@ function HourlyAnalyticsScreen({
 
             <Pressable
               accessibilityRole="button"
-              onPress={() =>
-                void loadAnalytics('manual')
-              }
+              onPress={handleRefresh}
               style={styles.retryButton}>
 
               <Text style={styles.retryText}>

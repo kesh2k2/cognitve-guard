@@ -1,5 +1,5 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react';
-import {ActivityIndicator, Animated, AppState, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View} from 'react-native';
+import {ActivityIndicator, Animated, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import type {NativeStackScreenProps} from '@react-navigation/native-stack';
 import type {RootStackParamList} from '../../navigation/types';
@@ -7,7 +7,9 @@ import {getAppAnalytics} from '../../services/usage/appAnalyticsService';
 import type {AppAnalytics, AnalyticsPeriod} from '../../services/usage/appAnalyticsService';
 import colors from '../../theme/colors';
 import Svg, {Path} from 'react-native-svg';
-import {useIsFocused} from '@react-navigation/native';
+import {useFocusEffect} from '@react-navigation/native';
+import {USAGE_REFRESH_MS, useFocusedUsageRefresh} from '../../hooks/useFocusedUsageRefresh';
+import type {UsageRefreshMode} from '../../hooks/useFocusedUsageRefresh';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'AppAnalytics'>;
 const periods: AnalyticsPeriod[] = ['today', 'week', 'month'];
@@ -24,54 +26,33 @@ function Metric({label, value, detail}: {label: string; value: string; detail: s
 }
 function AppAnalyticsScreen({route, navigation}: Props) {
   const insets = useSafeAreaInsets();
-  const focused = useIsFocused();
   const {packageName, appName, appIcon} = route.params;
   const [iconFailed, setIconFailed] = useState(false);
   useEffect(() => {setIconFailed(false);}, [appIcon]);
-  const [period, setPeriod] = useState<AnalyticsPeriod>('week');
+  const [period, setPeriod] = useState<AnalyticsPeriod>(route.params.initialPeriod ?? 'today');
   const [data, setData] = useState<AppAnalytics | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
-  const sequence = useRef(0);
   const animation = useRef(new Animated.Value(0)).current;
-  const load = useCallback(async () => {
-    const id = ++sequence.current;
-    setLoading(true); setError(false);
+  const requestAnalytics = useCallback(async (mode: UsageRefreshMode, isCurrent: () => boolean) => {
+    if (mode !== 'poll') setLoading(true);
+    setError(false);
     try {
       const result = await getAppAnalytics(packageName, period);
-      if (id !== sequence.current) return;
+      if (!isCurrent()) return;
       setData(result);
-      animation.setValue(0);
-      Animated.timing(animation, {toValue: 1, duration: 450, useNativeDriver: true}).start();
+      if (mode !== 'poll') {
+        animation.setValue(0);
+        Animated.timing(animation, {toValue: 1, duration: 450, useNativeDriver: true}).start();
+      }
     } catch {
-      if (id === sequence.current) {setError(true); setData(null);}
-    } finally {if (id === sequence.current) setLoading(false);}
-  }, [packageName, period, animation]);
-  useEffect(() => {
-    if (!focused) {
-      return;
+      if (isCurrent()) {setError(true); setData(null);}
+    } finally {
+      if (isCurrent()) setLoading(false);
     }
-
-    const requestSequence = sequence;
-
-    setData(null);
-    load();
-
-    const sub = AppState.addEventListener(
-      'change',
-      state => {
-        if (state === 'active') {
-          load();
-        }
-      },
-    );
-
-    return () => {
-      requestSequence.current++;
-      sub.remove();
-      animation.stopAnimation();
-    };
-  }, [load, animation, focused]);
+  }, [packageName, period, animation]);
+  const load = useFocusedUsageRefresh(requestAnalytics, period === 'today' ? USAGE_REFRESH_MS : 15_000);
+  useFocusEffect(useCallback(() => () => animation.stopAnimation(), [animation]));
   const a = data?.period === period && data.packageName === packageName ? data : null;
   const share = a?.usageSharePercent ?? null;
   return <View style={[s.root, {paddingTop: insets.top, paddingBottom: insets.bottom}]}>
@@ -122,7 +103,12 @@ function AppAnalyticsScreen({route, navigation}: Props) {
 
       <View style={s.segment}>{periods.map(p => <Pressable key={p} accessibilityRole="button" accessibilityState={{selected: p === period}} onPress={() => setPeriod(p)} style={[s.segmentItem,p === period && s.segmentActive]}><Text style={s.segmentText}>{p.charAt(0).toUpperCase()+p.slice(1)}</Text></Pressable>)}</View>
       {error ? <View style={s.card}><Text style={s.title}>Unable to load analytics</Text><Text style={s.muted}>Check Usage Access and try again.</Text><Pressable onPress={load} style={s.retry}><Text style={s.white}>Try again</Text></Pressable></View> : !a ? <View style={s.card}><ActivityIndicator color={green}/><Text style={s.muted}>Loading recorded usage…</Text></View> : <Animated.View style={{opacity: animation, transform: [{translateY: animation.interpolate({inputRange:[0,1],outputRange:[8,0]})}]}}>
-        <View style={s.hero}><Text style={s.heroLabel}>TOTAL TIME INVESTMENT</Text><Text style={s.heroValue}>{duration(a.totalUsageMs)}</Text><Text style={s.heroLabel}>{a.startDate} — {a.endDate}</Text><Text style={s.white}>{share === null ? 'Usage share unavailable' : `${share.toFixed(1)}% of recorded app usage`}</Text>{share !== null && <View style={s.track}><View style={[s.fill,{width: `${Math.max(0,Math.min(100,share))}%` as `${number}%`}]}/></View>}<Text style={s.heroLabel}>{a.recordedDays} of {a.expectedDays} dates with records · Today is partial</Text></View>
+        <View style={s.hero}><Text style={s.heroLabel}>{a.includesLegacy ? 'RECORDED APP USAGE' : 'COMPLETED APP USAGE'}</Text><Text style={s.heroValue}>{duration(a.totalUsageMs)}</Text><Text style={s.heroLabel}>{a.startDate} — {a.endDate}</Text><Text style={s.white}>{share === null ? 'Usage share unavailable' : `${share.toFixed(1)}% of recorded app usage`}</Text>{share !== null && <View style={s.track}><View style={[s.fill,{width: `${Math.max(0,Math.min(100,share))}%` as `${number}%`}]}/></View>}<Text style={s.heroLabel}>{a.recordedDays} of {a.expectedDays} dates with records</Text></View>
+        {a.includesLegacy && <Text style={s.muted}>
+          Includes older totals for dates without sessions. Completed sessions: {duration(a.completedUsageMs)}.
+        </Text>}
+        {a.todayCoverage !== 'observed' && <Text style={s.muted}>Today's event coverage may be incomplete.</Text>}
+
         <View style={s.row}><Metric label="Daily average" value={duration(a.averageDailyMs)} detail="Per date with records"/><Metric label="Highest day" value={duration(a.highestDay?.usageMs ?? null)} detail={a.highestDay?.date ?? 'No positive record'}/></View>
         <Text style={[s.title, {marginBottom: 12}]}>Explore your activity</Text>
         {([

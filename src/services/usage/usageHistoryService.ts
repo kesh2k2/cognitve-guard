@@ -3,6 +3,8 @@ import {NativeModules, Platform} from 'react-native';
 
 export type HistoricalAppUsage = {
   usageDate: string;
+  coverage?: 'unverified' | 'observed' | 'partial' | 'unavailable';
+  source?: 'usage-events' | 'saved-sessions' | 'legacy-aggregate';
   packageName: string;
   appName: string | null;
   totalTimeInForeground: number;
@@ -12,8 +14,16 @@ export type HistoricalAppUsage = {
 
 export type DailyUsageSummary = {
   usageDate: string;
+  coverage?: 'unverified';
   totalUsageMs: number;
   appCount: number;
+};
+
+export type UsageDayTotalsSnapshot = {
+  records: HistoricalAppUsage[];
+  localDate: string;
+  todayCoverage: 'observed' | 'partial' | 'unavailable';
+  snapshotAtMs: number | null;
 };
 
 const {UsageStatsModule} = NativeModules;
@@ -87,6 +97,27 @@ export const getUsageHistory = async (
     endDate,
   );
 };
+
+/** Read completed daily totals. Older aggregate-only rows are identified in the payload. */
+export async function getUsageDayTotalsSnapshot(startDate: string, endDate: string): Promise<UsageDayTotalsSnapshot> {
+  const native = getNativeModule();
+  if (typeof native.getUsageDayTotalsSnapshot !== 'function') {
+    const records = await getUsageHistory(startDate, endDate);
+    return {
+      records: records.map(row => ({...row, source: 'legacy-aggregate', coverage: 'unverified'})),
+      localDate: formatLocalDate(new Date()),
+      todayCoverage: 'unavailable',
+      snapshotAtMs: null,
+    };
+  }
+  const snapshot = await native.getUsageDayTotalsSnapshot(startDate, endDate);
+  if (!Array.isArray(snapshot?.records) || typeof snapshot.localDate !== 'string' ||
+      !Number.isSafeInteger(snapshot.snapshotAtMs) ||
+      !['observed', 'partial', 'unavailable'].includes(snapshot.todayCoverage)) {
+    throw new Error('Invalid completed usage response.');
+  }
+  return snapshot;
+}
 
 /**
  * Get usage for the last 7 days, including today.

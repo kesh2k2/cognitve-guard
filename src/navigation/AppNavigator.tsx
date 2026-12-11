@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator } from 'react-native';
+import { ActivityIndicator, Pressable, Text } from 'react-native';
 
 import { NavigationContainer } from '@react-navigation/native';
 
@@ -29,13 +29,16 @@ import {
 } from '../services/permissions/PermissionProvider';
 import {
   completeOnboarding,
+  getOnboardingStep,
   hasCompletedOnboarding,
 } from '../services/permissions/onboardingService';
+import type { OnboardingStep } from '../services/permissions/onboardingService';
 import colors from '../theme/colors';
 
 import type { RootStackParamList } from './types';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
+const onboardingSteps: OnboardingStep[] = ['Welcome', 'HowItWorks', 'PrivacyFirst', 'PermissionIntro'];
 
 function renderUsageAccess({
   children,
@@ -54,28 +57,33 @@ function ApplicationStack() {
   const [onboardingComplete, setOnboardingComplete] = useState<boolean | null>(
     null,
   );
+  const [initialStep, setInitialStep] = useState<OnboardingStep>('Welcome');
+  const [startupError, setStartupError] = useState(false);
+  const [startupAttempt, setStartupAttempt] = useState(0);
   const mounted = useRef(false);
 
   useEffect(() => {
     mounted.current = true;
     let current = true;
     hasCompletedOnboarding()
-      .then(completed => {
+      .then(async completed => {
+        const step = completed ? 'Welcome' : await getOnboardingStep();
         if (current) {
+          setInitialStep(step);
           setOnboardingComplete(completed);
         }
       })
       .catch(error => {
         console.error('Failed to read onboarding completion:', error);
         if (current) {
-          setOnboardingComplete(false);
+          setStartupError(true);
         }
       });
     return () => {
       current = false;
       mounted.current = false;
     };
-  }, []);
+  }, [startupAttempt]);
 
   const finishOnboarding = useCallback(async () => {
     await completeOnboarding();
@@ -89,6 +97,16 @@ function ApplicationStack() {
   }, [refreshPermissions]);
 
   if (onboardingComplete === null) {
+    if (startupError) {
+      return (
+        <Pressable accessibilityRole="button" onPress={() => {
+          setStartupError(false);
+          setStartupAttempt(attempt => attempt + 1);
+        }}>
+          <Text>Unable to open CognitiveGuard. Tap to retry.</Text>
+        </Pressable>
+      );
+    }
     return (
       <ActivityIndicator
         color={colors.primary}
@@ -97,9 +115,17 @@ function ApplicationStack() {
     );
   }
 
+  const stepIndex = onboardingSteps.indexOf(initialStep);
+  const initialState = !onboardingComplete && stepIndex > 0
+    ? {routes: [{name: 'Auth', state: {
+      index: stepIndex,
+      routes: onboardingSteps.slice(0, stepIndex + 1).map(name => ({name})),
+    }}]}
+    : undefined;
   return (
-    <NavigationContainer onStateChange={refreshOnNavigation}>
+    <NavigationContainer initialState={initialState} onStateChange={refreshOnNavigation}>
       <Stack.Navigator
+        initialRouteName={onboardingComplete ? 'Main' : 'Auth'}
         screenOptions={{
           headerShown: false,
         }}

@@ -16,7 +16,7 @@ function UsageAccessGate({
   children,
   onGoBack,
 }: React.PropsWithChildren<{ onGoBack?: () => void }>) {
-  const { permissions } = usePermissions();
+  const { usageAccess } = usePermissions();
   const insets = useSafeAreaInsets();
   const openingSettings = useRef(false);
 
@@ -32,7 +32,7 @@ function UsageAccessGate({
     }
   };
 
-  if (permissions?.usageAccess) {
+  if (usageAccess === true) {
     return <>{children}</>;
   }
 
@@ -49,7 +49,7 @@ function UsageAccessGate({
           <Text style={styles.actionText}>Go back</Text>
         </Pressable>
       )}
-      {permissions === null ? (
+      {usageAccess === null ? (
         <ActivityIndicator
           color={colors.primary}
           accessibilityLabel="Checking Usage Access"

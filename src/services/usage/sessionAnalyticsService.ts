@@ -1,11 +1,9 @@
 
-import {
-  getAppSessions,
-  getUsageSessions,
-} from './usageSessionService';
+import {getCompletedUsageSnapshot} from './usageSessionService';
 
 import type {
   AppUsageSession,
+  CompletedUsageSnapshot,
 } from './usageSessionService';
 
 const MINUTE_MS = 60 * 1000;
@@ -69,6 +67,8 @@ export type SessionAnalytics = {
   hourlyAnalytics: HourlySessionAnalytics[];
   insights: SessionInsight[];
   recentSessions: ClippedSession[];
+  snapshotAtMs?: number | null;
+  todayCoverage?: CompletedUsageSnapshot['todayCoverage'];
 };
 
 type ClippedSession = {
@@ -635,17 +635,12 @@ export const getAppSessionAnalytics = async (
     addDays(parseLocalDate(startDate), -1),
   );
 
-  const sessions = await getAppSessions(
-    packageName,
-    queryStartDate,
-    endDate,
-  );
-
-  return calculateSessionAnalytics(
-    sessions,
-    startDate,
-    endDate,
-  );
+  const snapshot = await getCompletedUsageSnapshot(queryStartDate, endDate, packageName);
+  return {
+    ...calculateSessionAnalytics(snapshot.sessions, startDate, endDate),
+    snapshotAtMs: snapshot.snapshotAtMs,
+    todayCoverage: snapshot.todayCoverage,
+  };
 };
 
 /**
@@ -661,14 +656,10 @@ export const getOverallSessionAnalytics = async (
     addDays(parseLocalDate(startDate), -1),
   );
 
-  const sessions = await getUsageSessions(
-    queryStartDate,
-    endDate,
-  );
-
-  return calculateSessionAnalytics(
-    sessions,
-    startDate,
-    endDate,
-  );
+  const snapshot = await getCompletedUsageSnapshot(queryStartDate, endDate);
+  return {
+    ...calculateSessionAnalytics(snapshot.sessions, startDate, endDate),
+    snapshotAtMs: snapshot.snapshotAtMs,
+    todayCoverage: snapshot.todayCoverage,
+  };
 };

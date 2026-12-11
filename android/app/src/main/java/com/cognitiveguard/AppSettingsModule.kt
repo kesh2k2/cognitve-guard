@@ -13,12 +13,26 @@ import com.facebook.react.bridge.ReactMethod
 
 class AppSettingsModule(context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
     private val preferences = context.getSharedPreferences("cognitiveguard_app_settings", Context.MODE_PRIVATE)
+    private val onboardingSteps = setOf("Welcome", "HowItWorks", "PrivacyFirst", "PermissionIntro")
 
     override fun getName(): String = "AppSettingsModule"
 
     @ReactMethod
     fun hasCompletedOnboarding(promise: Promise) {
         promise.resolve(preferences.getBoolean("onboarding_completed", false))
+    }
+
+    @ReactMethod
+    fun getOnboardingStep(promise: Promise) {
+        promise.resolve(preferences.getString("onboarding_step", "Welcome"))
+    }
+
+    @ReactMethod
+    fun saveOnboardingStep(step: String) {
+        if (step in onboardingSteps && !preferences.getBoolean("onboarding_completed", false) &&
+            preferences.getString("onboarding_step", "Welcome") != step) {
+            preferences.edit().putString("onboarding_step", step).commit()
+        }
     }
 
     @ReactMethod

@@ -8,7 +8,6 @@ import React, {
 import {
   ActivityIndicator,
   Animated,
-  AppState,
   Easing,
   Image,
   Pressable,
@@ -19,7 +18,7 @@ import {
   View,
 } from 'react-native';
 
-import {useFocusEffect, useNavigation} from '@react-navigation/native';
+import {useNavigation} from '@react-navigation/native';
 import type {NativeStackNavigationProp} from '@react-navigation/native-stack';
 import type {RootStackParamList} from '../../navigation/types';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
@@ -29,15 +28,19 @@ import {CONTENT_INTELLIGENCE_VISIBLE} from '../../config/featureFlags';
 
 import {
   AppUsage,
-  getTodayUsage,
+  getTodayUsageSnapshot,
   getTotalUsageTime,
+  UsageSnapshot,
 } from '../../services/usage/usageService';
 
-import {getUsageHistory, getRecentDateRange, formatLocalDate, HistoricalAppUsage} from '../../services/usage/usageHistoryService';
+import {getUsageDayTotalsSnapshot, getRecentDateRange, formatLocalDate, HistoricalAppUsage} from '../../services/usage/usageHistoryService';
 
 import colors from '../../theme/colors';
 import typography from '../../theme/typography';
 import UsageAccessGate from './UsageAccessGate';
+import {useFocusedUsageRefresh} from '../../hooks/useFocusedUsageRefresh';
+import type {UsageRefreshMode} from '../../hooks/useFocusedUsageRefresh';
+import type {AnalyticsPeriod} from '../../services/usage/appAnalyticsService';
 
 function formatUsageTime(
   milliseconds: number,
@@ -116,10 +119,14 @@ function formatTotalTime(
   return `${minutes}m`;
 }
 
+function usageLoadError(status: UsageSnapshot['status']): string {
+  if (status === 'permission-revoked') return 'Usage Access was removed. Check Android Settings.';
+  if (status === 'permission-denied') return 'Enable Usage Access in Android Settings.';
+  return 'Failed to load application usage.';
+}
+
 function TodayUsageScreen() {
-  const [usage, setUsage] = useState<
-    AppUsage[]
-  >([]);
+  const [snapshot, setSnapshot] = useState<Extract<UsageSnapshot, {apps: AppUsage[]}> | null>(null);
 
   const [loading, setLoading] =
     useState(false);
@@ -130,16 +137,7 @@ function TodayUsageScreen() {
   const [error, setError] = useState('');
   const [showAllApps, setShowAllApps] = useState(false);
 
-  const isLoadingUsage = useRef(false);
   const hasLoadedUsage = useRef(false);
-  const usageMounted = useRef(false);
-
-  useEffect(() => {
-    usageMounted.current = true;
-    return () => {
-      usageMounted.current = false;
-    };
-  }, []);
 
   const fadeAnimation = useRef(
     new Animated.Value(0),
@@ -154,32 +152,25 @@ function TodayUsageScreen() {
   ).current;
 
   const loadUsage = useCallback(
-    async (isRefresh = false, isSilent = false) => {
-      if (isLoadingUsage.current) {
-        return;
-      }
-
-      isLoadingUsage.current = true;
-      const shouldAnimate = !isSilent || !hasLoadedUsage.current;
-
-      if (!isSilent) {
-        if (isRefresh) {
-          setRefreshing(true);
-        } else {
-          setLoading(true);
-        }
-      }
+    async (mode: UsageRefreshMode, isCurrent: () => boolean) => {
+      const shouldAnimate = mode === 'manual' || !hasLoadedUsage.current;
+      setRefreshing(mode === 'manual');
+      if (!hasLoadedUsage.current) setLoading(true);
 
       setError('');
 
       try {
-        const data =
-          await getTodayUsage();
-        if (!usageMounted.current) {
+        const result = await getTodayUsageSnapshot();
+        if (!isCurrent()) {
           return;
         }
 
-        setUsage(data);
+        if (!('apps' in result)) {
+          setSnapshot(null);
+          setError(usageLoadError(result.status));
+          return;
+        }
+        setSnapshot(result);
 
         if (shouldAnimate) {
           fadeAnimation.setValue(0);
@@ -228,21 +219,14 @@ function TodayUsageScreen() {
           ]).start();
         }
         hasLoadedUsage.current = true;
-      } catch (err) {
-        if (!usageMounted.current) {
+      } catch {
+        if (!isCurrent()) {
           return;
         }
-        console.error(
-          'Usage loading failed:',
-          err,
-        );
-
-        setError(
-          'Failed to load application usage.',
-        );
+        setSnapshot(null);
+        setError(usageLoadError('error'));
       } finally {
-        isLoadingUsage.current = false;
-        if (usageMounted.current) {
+        if (isCurrent()) {
           setLoading(false);
           setRefreshing(false);
         }
@@ -255,52 +239,18 @@ function TodayUsageScreen() {
     ],
   );
 
-  useFocusEffect(
-    useCallback(() => {
-      let refreshTimer: ReturnType<typeof setInterval> | null = null;
+  const refreshUsage = useFocusedUsageRefresh(loadUsage);
 
-      const stopAutoRefresh = () => {
-        if (refreshTimer !== null) {
-          clearInterval(refreshTimer);
-          refreshTimer = null;
-        }
-      };
-
-      const startAutoRefresh = () => {
-        stopAutoRefresh();
-        refreshTimer = setInterval(() => {
-          if (AppState.currentState === 'active') {
-            void loadUsage(false, true);
-          }
-        }, 5000);
-      };
-
-      if (AppState.currentState === 'active') {
-        void loadUsage(false, hasLoadedUsage.current);
-        startAutoRefresh();
-      }
-
-      const subscription = AppState.addEventListener(
-        'change',
-        nextAppState => {
-          if (nextAppState === 'active') {
-            void loadUsage(false, hasLoadedUsage.current);
-            startAutoRefresh();
-          } else {
-            stopAutoRefresh();
-          }
-        },
-      );
-
-      return () => {
-        stopAutoRefresh();
-        subscription.remove();
-      };
-    }, [loadUsage]),
-  );
-
-  const totalUsage =
-    getTotalUsageTime(usage);
+  const usage = snapshot?.apps ?? [];
+  const coverage = snapshot?.status ?? 'unavailable';
+  const totalUsage = snapshot?.elapsedActiveMs ?? snapshot?.appAttributedMs ?? 0;
+  const includesEstimate = usage.some(app => (app.provisionalMs ?? 0) > 0);
+  const totalCaption = snapshot?.source === 'legacy-live-estimate'
+    ? 'App-attributed estimate from an older Android build'
+    : coverage === 'partial' ? 'Partial coverage' : 'of app activity today';
+  const estimateCaption = coverage === 'partial'
+    ? 'Partial coverage · includes an active estimate'
+    : 'Includes an active estimate';
 
   const topApps = usage.slice(0, 5);
   const isExpanded = showAllApps && usage.length > 5;
@@ -317,9 +267,7 @@ function TodayUsageScreen() {
       ? totalUsage / usage.length
       : 0;
 
-  const handleRefresh = () => {
-    loadUsage(true);
-  };
+  const handleRefresh = refreshUsage;
 
   return (
     <View style={styles.container}>
@@ -452,7 +400,7 @@ function TodayUsageScreen() {
                 style={
                   styles.totalTimeCaption
                 }>
-                of app activity today
+                {includesEstimate ? estimateCaption : totalCaption}
               </Text>
             </View>
 
@@ -606,7 +554,7 @@ function TodayUsageScreen() {
 
             <Pressable
               onPress={() =>
-                loadUsage()
+                refreshUsage()
               }
               style={({pressed}) => [
                 styles.retryButton,
@@ -646,21 +594,21 @@ function TodayUsageScreen() {
                 style={
                   styles.emptyTitle
                 }>
-                No usage data yet
+                {coverage === 'observed' ? 'No usage recorded today' : 'Usage coverage is incomplete'}
               </Text>
 
               <Text
                 style={
                   styles.emptyText
                 }>
-                Use some applications and
-                refresh this screen to see
-                your activity.
+                {coverage === 'observed'
+                  ? 'No tracked app activity was recorded in the observed period.'
+                  : 'Android did not provide enough usage events to determine today’s total.'}
               </Text>
 
               <Pressable
                 onPress={() =>
-                  loadUsage()
+                  refreshUsage()
                 }
                 style={({pressed}) => [
                   styles.button,
@@ -847,11 +795,13 @@ function AnimatedAppRow({
   app,
   index,
   percentage,
+  initialPeriod = 'today',
 }: {
   app: AppUsage;
   index: number;
   percentage: number;
   totalUsage: number;
+  initialPeriod?: AnalyticsPeriod;
 }) {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
 
@@ -953,6 +903,7 @@ function AnimatedAppRow({
           packageName: app.packageName,
           appName,
           appIcon: failedIconUri === iconUri ? undefined : iconUri,
+          initialPeriod,
         })}
         style={({pressed}) => ({opacity: pressed ? 0.65 : 1})}>
       <View
@@ -1015,6 +966,12 @@ function AnimatedAppRow({
           )}
         </Text>
       </View>
+
+      {(app.provisionalMs ?? 0) > 0 && (
+        <Text style={styles.appPackage}>
+          Completed {formatUsageTime(app.completedMs ?? 0)} ? active estimate {formatUsageTime(app.provisionalMs ?? 0)}
+        </Text>
+      )}
 
       <View
         style={
@@ -1646,34 +1603,33 @@ function HistoryView({period}: {period: HistoryPeriod}) {
   const [expanded, setExpanded] = useState(false);
   const [icons, setIcons] = useState<Record<string, string | undefined>>({});
   const [range, setRange] = useState(() => getRecentDateRange(period === 'Week' ? 7 : 30));
-  const requestId = useRef(0);
-  const load = useCallback(async () => {
-    const id = ++requestId.current;
-    setLoading(true);
+  const requestHistory = useCallback(async (mode: UsageRefreshMode, isCurrent: () => boolean) => {
+    if (mode !== 'poll') setLoading(true);
     setError('');
     try {
-      // Save today's latest snapshot before reading local history.
-      const today = await getTodayUsage();
       const nextRange = getRecentDateRange(period === 'Week' ? 7 : 30);
-      const data = await getUsageHistory(nextRange.startDate, nextRange.endDate);
-      if (id !== requestId.current) return;
-      setIcons(Object.fromEntries(today.map(app => [app.packageName, app.appIcon])));
+      const snapshot = await getUsageDayTotalsSnapshot(nextRange.startDate, nextRange.endDate);
+      if (!isCurrent()) return;
       setRange(nextRange);
-      setRecords(data);
+      setRecords(snapshot.records);
+      if (mode !== 'poll') {
+        // The native worker can reuse the recent event snapshot for these app icons.
+        const today = await getTodayUsageSnapshot();
+        if (!isCurrent()) return;
+        setIcons('apps' in today
+          ? Object.fromEntries(today.apps.map(app => [app.packageName, app.appIcon]))
+          : {});
+      }
     } catch {
-      if (id === requestId.current) setError('Unable to load saved usage history. Check Usage Access and retry.');
+      if (!isCurrent()) return;
+      setRecords([]);
+      setIcons({});
+      setError('Unable to load saved usage history. Check Usage Access and retry.');
     } finally {
-      if (id === requestId.current) setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   }, [period]);
-
-  useFocusEffect(useCallback(() => {
-    void load();
-    const subscription = AppState.addEventListener('change', state => {
-      if (state === 'active') void load();
-    });
-    return () => { requestId.current++; subscription.remove(); };
-  }, [load]));
+  const load = useFocusedUsageRefresh(requestHistory, 15_000);
 
   const totals = new Map<string, number>();
   for (const record of records) {
@@ -1714,11 +1670,13 @@ function HistoryView({period}: {period: HistoryPeriod}) {
       {!loading && !error && records.length === 0 && <View style={historyStyles.card}><Text style={styles.emptyTitle}>No saved records</Text><Text style={styles.subtitle}>Missing history does not mean zero usage.</Text></View>}
       {records.length > 0 && <>
         <View style={historyStyles.card}>
-          <Text style={styles.sectionTitle}>Recorded screen time</Text>
+          <Text style={styles.sectionTitle}>Recorded app usage</Text>
           <Text style={historyStyles.big}>{formatUsageTime(periodTotal)}</Text>
           <Text style={styles.subtitle}>{totals.size} of {days.length} days with records</Text>
           <Text style={styles.subtitle}>Average per recorded day: {formatUsageTime(periodTotal / totals.size)}</Text>
-          <Text style={styles.subtitle}>Today may be incomplete. Saved records may be partial.</Text>
+          <Text style={styles.subtitle}>{records.some(row => row.source === 'legacy-aggregate')
+            ? 'Includes older app totals where no completed sessions are available.'
+            : 'Completed app usage. Coverage may be incomplete.'}</Text>
         </View>
         <View style={historyStyles.card}>
           <Text style={styles.sectionTitle}>Daily usage</Text>
@@ -1743,7 +1701,7 @@ function HistoryView({period}: {period: HistoryPeriod}) {
           <Text style={styles.sectionTitle}>{activeDate ?? 'Most used apps'}</Text>
           {activeDate && <Pressable onPress={() => {setSelectedDate(null); setExpanded(false);}}><Text style={historyStyles.link}>Show entire period</Text></Pressable>}
           <Text style={styles.subtitle}>{sorted.length ? `${formatUsageTime(total)} • ${sorted.length} apps` : 'No saved records for this date'}</Text>
-          {(expanded ? sorted : sorted.slice(0,5)).map((app,index) => <AnimatedAppRow key={app.packageName} app={app} index={index} percentage={sorted[0].totalTimeInForeground > 0 ? app.totalTimeInForeground / sorted[0].totalTimeInForeground : 0} totalUsage={total} />)}
+          {(expanded ? sorted : sorted.slice(0,5)).map((app,index) => <AnimatedAppRow key={app.packageName} app={app} index={index} percentage={sorted[0].totalTimeInForeground > 0 ? app.totalTimeInForeground / sorted[0].totalTimeInForeground : 0} totalUsage={total} initialPeriod={period === 'Week' ? 'week' : 'month'} />)}
           {sorted.length > 5 && <Pressable onPress={() => setExpanded(v => !v)}><Text style={historyStyles.link}>{expanded ? 'Show Less' : `View All Apps (${sorted.length})`}</Text></Pressable>}
         </View>
       </>}
