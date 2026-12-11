@@ -10,6 +10,9 @@
     <!-- Display over other apps -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
+    <!-- Optional notifications on Android 13 and later -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <!-- Foreground service support for future usage tracking -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
 

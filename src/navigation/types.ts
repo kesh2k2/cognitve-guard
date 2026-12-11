@@ -38,6 +38,8 @@ export type RootStackParamList = {
 
   SessionTimeline: DetailedAnalyticsParams;
   BehaviourIntelligence: BehaviourIntelligenceParams;
+
+  ContentConsent: undefined;
 };
 
 export type AuthStackParamList = {

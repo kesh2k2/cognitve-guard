@@ -1,6 +1,5 @@
 import {
   NativeModules,
-  PermissionsAndroid,
   Platform,
 } from 'react-native';
 
@@ -10,15 +9,6 @@ export type PermissionStatus = {
   accessibility: boolean;
   overlay: boolean;
 };
-
-/**
- * Native Android modules
- */
-const {
-  UsageStatsModule,
-  AccessibilityModule,
-  OverlayModule,
-} = NativeModules;
 
 /**
  * Initial permission state
@@ -36,9 +26,7 @@ export const getInitialPermissionStatus =
 /**
  * Check Android notification permission.
  *
- * Android 13+ requires POST_NOTIFICATIONS.
- * Android 12 and below do not require
- * this runtime permission.
+ * App-level notifications can also be disabled on Android 12 and earlier.
  */
 export const checkNotificationPermission =
   async (): Promise<boolean> => {
@@ -46,16 +34,8 @@ export const checkNotificationPermission =
       return false;
     }
 
-    if (Platform.Version < 33) {
-      return true;
-    }
-
     try {
-      const result = await PermissionsAndroid.check(
-        PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
-      );
-
-      return result;
+      return (await NativeModules.AppSettingsModule?.hasNotificationPermission()) === true;
     } catch (error) {
       console.error(
         'Failed to check notification permission:',
@@ -78,6 +58,7 @@ export const checkUsageAccessPermission =
     }
 
     try {
+      const {UsageStatsModule} = NativeModules;
       if (!UsageStatsModule) {
         console.error(
           'UsageStatsModule is not available.',
@@ -112,6 +93,7 @@ export const checkAccessibilityPermission =
     }
 
     try {
+      const {AccessibilityModule} = NativeModules;
       if (!AccessibilityModule) {
         console.error(
           'AccessibilityModule is not available.',
@@ -146,6 +128,7 @@ export const checkOverlayPermission =
     }
 
     try {
+      const {OverlayModule} = NativeModules;
       if (!OverlayModule) {
         console.error(
           'OverlayModule is not available.',

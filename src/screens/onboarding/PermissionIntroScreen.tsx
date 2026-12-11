@@ -1,4 +1,4 @@
-import React, {useCallback, useEffect, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -9,160 +9,73 @@ import {
   Text,
   View,
 } from 'react-native';
-import {useFocusEffect} from '@react-navigation/native';
+import {CONTENT_INTELLIGENCE_VISIBLE} from '../../config/featureFlags';
 
 import {
-  getPermissionStatus,
   requestAccessibilityPermission,
   requestNotifications,
   requestOverlayPermission,
   requestUsageAccess,
 } from '../../services/permissions/permissionService';
+import {usePermissions} from '../../services/permissions/PermissionProvider';
+import type {PermissionStatus} from '../../services/permissions/permissionStatus';
 
 import colors from '../../theme/colors';
 import typography from '../../theme/typography';
 
 type PermissionIntroScreenProps = {
-  navigation: {
-    navigate: (screen: string) => void;
-    goBack: () => void;
-    getParent: () =>
-      | {
-          navigate: (screen: string) => void;
-        }
-      | undefined;
-  };
+  navigation: {goBack: () => void};
+  onComplete: () => Promise<void>;
 };
 
-type PermissionState = {
-  usageAccess: boolean;
-  notifications: boolean;
-  accessibility: boolean;
-  overlay: boolean;
-};
-
-const initialPermissionState: PermissionState = {
-  usageAccess: false,
-  notifications: false,
-  accessibility: false,
-  overlay: false,
-};
+type PendingAction = keyof PermissionStatus | 'continue';
 
 function PermissionIntroScreen({
   navigation,
+  onComplete,
 }: PermissionIntroScreenProps) {
-  const [permissions, setPermissions] = useState<PermissionState>(
-    initialPermissionState,
-  );
-
-  const [loading, setLoading] = useState(false);
-
-  /**
-   * Load current permission status.
-   */
-  const loadPermissionStatus = useCallback(async () => {
-    try {
-      const status = await getPermissionStatus();
-
-      setPermissions(status);
-    } catch (error) {
-      console.error(
-        'Failed to load permission status:',
-        error,
-      );
-    }
-  }, []);
-
-  /**
-   * Check permissions whenever this screen
-   * becomes active again.
-   *
-   * This is important because the user may go to
-   * Android Settings and then return to the app.
-   */
-  useFocusEffect(
-    useCallback(() => {
-      loadPermissionStatus();
-    }, [loadPermissionStatus]),
-  );
+  const {permissions, refreshPermissions} = usePermissions();
+  const [pending, setPending] = useState<PendingAction | null>(null);
+  const activeAction = useRef<PendingAction | null>(null);
+  const mounted = useRef(false);
 
   useEffect(() => {
-    loadPermissionStatus();
-  }, [loadPermissionStatus]);
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
-  /**
-   * Request notification permission.
-   */
-  const handleNotificationPermission = async () => {
-    setLoading(true);
-
-    try {
-      const granted = await requestNotifications();
-
-      await loadPermissionStatus();
-
-      if (!granted) {
-        Alert.alert(
-          'Notification Permission',
-          'Notification permission is needed for reminders and helpful wellbeing notifications.',
-        );
-      }
-    } catch (error) {
-      console.error(
-        'Notification permission error:',
-        error,
-      );
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  /**
-   * Open Usage Access settings.
-   */
-  const handleUsageAccess = async () => {
-    await requestUsageAccess();
-  };
-
-  /**
-   * Open Accessibility settings.
-   */
-  const handleAccessibility = async () => {
-    await requestAccessibilityPermission();
-  };
-
-  /**
-   * Open Overlay settings.
-   */
-  const handleOverlay = async () => {
-    await requestOverlayPermission();
-  };
-
-  /**
-   * Required permissions.
-   *
-   * Overlay is optional at this stage.
-   */
-  const allRequiredPermissionsGranted =
-    permissions.usageAccess &&
-    permissions.notifications &&
-    permissions.accessibility;
-
-  /**
-   * Continue to the main application.
-   */
-  const handleContinue = () => {
-    if (!allRequiredPermissionsGranted) {
-      Alert.alert(
-        'Permissions Required',
-        'Please enable all required permissions before continuing to CognitiveGuard.',
-      );
-
+  const runAction = async (action: PendingAction, perform: () => Promise<unknown>) => {
+    if (activeAction.current) {
       return;
     }
-
-    navigation.getParent()?.navigate('Main');
+    activeAction.current = action;
+    setPending(action);
+    try {
+      await perform();
+      if (mounted.current && action !== 'continue') {
+        await refreshPermissions(action === 'notifications');
+      }
+    } catch (error) {
+      console.error('CognitiveGuard permission screen action failed:', error);
+      if (mounted.current && action === 'continue') {
+        Alert.alert('Unable to save setup', 'Please try continuing to CognitiveGuard again.');
+      }
+    } finally {
+      activeAction.current = null;
+      if (mounted.current) {
+        setPending(null);
+      }
+    }
   };
+
+  const permissionAction = (permission: keyof PermissionStatus, perform: () => Promise<unknown>) => ({
+    granted: permissions?.[permission] === true,
+    loading: permissions === null || pending === permission,
+    disabled: pending !== null,
+    onPress: () => runAction(permission, perform),
+  });
 
   return (
     <View style={styles.container}>
@@ -202,14 +115,12 @@ function PermissionIntroScreen({
           </View>
 
           <Text style={styles.title}>
-            Give CognitiveGuard
-            {'\n'}
-            the permissions it needs
+            Manage CognitiveGuard permissions
           </Text>
 
           <Text style={styles.subtitle}>
-            These permissions help CognitiveGuard understand
-            your usage and provide helpful interventions.
+            Usage Access is required for usage analytics. You can continue
+            without granting permissions.
           </Text>
         </View>
 
@@ -217,38 +128,36 @@ function PermissionIntroScreen({
         <PermissionCard
           icon={<ClockIcon />}
           title="Usage Access"
-          description="Allows CognitiveGuard to measure screen time and app usage. Only usage metadata is used."
-          granted={permissions.usageAccess}
-          onPress={handleUsageAccess}
+          description="Required to view screen time and app usage analytics. Uses app usage metadata."
+          {...permissionAction('usageAccess', requestUsageAccess)}
         />
 
         {/* Notifications */}
         <PermissionCard
           icon={<BellIcon />}
           title="Notifications"
-          description="Used for gentle reminders, progress updates, and wellbeing interventions."
-          granted={permissions.notifications}
-          loading={loading}
-          onPress={handleNotificationPermission}
+          description="Controls whether Android allows notifications from CognitiveGuard."
+          optional
+          {...permissionAction('notifications', requestNotifications)}
         />
 
-        {/* Accessibility */}
-        <PermissionCard
-          icon={<AccessibilityIcon />}
-          title="Accessibility Service"
-          description="Helps detect continuous scrolling patterns and provide optional interventions."
-          granted={permissions.accessibility}
-          onPress={handleAccessibility}
-        />
+        {CONTENT_INTELLIGENCE_VISIBLE && (
+          <PermissionCard
+            icon={<AccessibilityIcon />}
+            title="Accessibility Service"
+            description="Used to configure the optional Content Intelligence prototype. Event processing is disabled in this build."
+            optional
+            {...permissionAction('accessibility', requestAccessibilityPermission)}
+          />
+        )}
 
         {/* Overlay */}
         <PermissionCard
           icon={<MonitorIcon />}
           title="Display Over Other Apps"
-          description="Allows CognitiveGuard to show a gentle intervention overlay when needed."
-          granted={permissions.overlay}
+          description="Reserved for optional overlays. Usage analytics and privacy settings are available without it."
           optional
-          onPress={handleOverlay}
+          {...permissionAction('overlay', requestOverlayPermission)}
         />
 
         {/* Privacy Notice */}
@@ -277,14 +186,17 @@ function PermissionIntroScreen({
       {/* Bottom Action */}
       <View style={styles.bottomContainer}>
         <Pressable
-          onPress={handleContinue}
+          accessibilityRole="button"
+          disabled={pending !== null}
+          onPress={() => runAction('continue', onComplete)}
           style={({pressed}) => [
             styles.continueButton,
-            !allRequiredPermissionsGranted &&
-              styles.continueButtonDisabled,
+            pending !== null && styles.continueButtonDisabled,
             pressed && styles.pressed,
           ]}>
-          {allRequiredPermissionsGranted ? (
+          {pending === 'continue' ? (
+            <ActivityIndicator size="small" color={colors.white} />
+          ) : (
             <>
               <Text style={styles.continueButtonText}>
                 Continue to CognitiveGuard
@@ -292,10 +204,6 @@ function PermissionIntroScreen({
 
               <CheckIcon />
             </>
-          ) : (
-            <Text style={styles.continueButtonText}>
-              Enable Required Permissions
-            </Text>
           )}
         </Pressable>
 
@@ -318,6 +226,7 @@ function PermissionCard({
   granted,
   optional = false,
   loading = false,
+  disabled,
   onPress,
 }: {
   icon: React.ReactNode;
@@ -326,6 +235,7 @@ function PermissionCard({
   granted: boolean;
   optional?: boolean;
   loading?: boolean;
+  disabled: boolean;
   onPress: () => void;
 }) {
   return (
@@ -350,7 +260,9 @@ function PermissionCard({
 
         <Pressable
           onPress={onPress}
-          disabled={loading}
+          accessibilityRole="button"
+          accessibilityLabel={granted ? title + ': Enabled' : 'Enable ' + title}
+          disabled={disabled || loading || granted}
           style={({pressed}) => [
             styles.actionButton,
             granted && styles.actionButtonGranted,

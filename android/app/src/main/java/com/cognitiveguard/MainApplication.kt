@@ -29,6 +29,7 @@ class MainApplication : Application(), ReactApplication {
                     // Manually register the CognitiveGuard
                     // Overlay native module.
                     add(OverlayPackage())
+                    add(AppSettingsPackage())
                 },
         )
     }

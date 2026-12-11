@@ -24,6 +24,7 @@ import type {NativeStackNavigationProp} from '@react-navigation/native-stack';
 import type {RootStackParamList} from '../../navigation/types';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Svg, {Path} from 'react-native-svg';
+import {CONTENT_INTELLIGENCE_VISIBLE} from '../../config/featureFlags';
 
 
 import {
@@ -36,6 +37,7 @@ import {getUsageHistory, getRecentDateRange, formatLocalDate, HistoricalAppUsage
 
 import colors from '../../theme/colors';
 import typography from '../../theme/typography';
+import UsageAccessGate from './UsageAccessGate';
 
 function formatUsageTime(
   milliseconds: number,
@@ -130,6 +132,14 @@ function TodayUsageScreen() {
 
   const isLoadingUsage = useRef(false);
   const hasLoadedUsage = useRef(false);
+  const usageMounted = useRef(false);
+
+  useEffect(() => {
+    usageMounted.current = true;
+    return () => {
+      usageMounted.current = false;
+    };
+  }, []);
 
   const fadeAnimation = useRef(
     new Animated.Value(0),
@@ -165,6 +175,9 @@ function TodayUsageScreen() {
       try {
         const data =
           await getTodayUsage();
+        if (!usageMounted.current) {
+          return;
+        }
 
         setUsage(data);
 
@@ -216,6 +229,9 @@ function TodayUsageScreen() {
         }
         hasLoadedUsage.current = true;
       } catch (err) {
+        if (!usageMounted.current) {
+          return;
+        }
         console.error(
           'Usage loading failed:',
           err,
@@ -226,8 +242,10 @@ function TodayUsageScreen() {
         );
       } finally {
         isLoadingUsage.current = false;
-        setLoading(false);
-        setRefreshing(false);
+        if (usageMounted.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
     [
@@ -1868,16 +1886,60 @@ function UsageTestScreen() {
 
       </Pressable>
 
+      {CONTENT_INTELLIGENCE_VISIBLE && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Short-form Content Intelligence"
+          accessibilityHint="Opens content privacy and application settings"
+          onPress={() => navigation.navigate('ContentConsent')}
+          style={({pressed}) => [
+            contentEntryStyles.card,
+            pressed && behaviourEntryStyles.pressed,
+          ]}>
+          <View style={contentEntryStyles.icon}>
+            <Svg width={24} height={24} viewBox="0 0 24 24">
+              <Path
+                d="M4 4h16v16H4z M10 8l6 4-6 4z"
+                stroke={colors.primary}
+                strokeWidth={1.8}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                fill="none"
+              />
+            </Svg>
+          </View>
+          <View style={behaviourEntryStyles.content}>
+            <Text style={contentEntryStyles.label}>SHORT-FORM VIDEO</Text>
+            <Text style={contentEntryStyles.title}>Content Intelligence</Text>
+            <Text style={contentEntryStyles.description}>
+              Manage your content analysis preferences.
+            </Text>
+          </View>
+          <Svg width={20} height={20} viewBox="0 0 24 24">
+            <Path
+              d="M5 12h14M12 5l7 7-7 7"
+              stroke={colors.primary}
+              strokeWidth={1.8}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              fill="none"
+            />
+          </Svg>
+        </Pressable>
+      )}
+
       {/* Existing usage content */}
 
-      {period === 'Today' ? (
-        <TodayUsageScreen />
-      ) : (
-        <HistoryView
-          key={period}
-          period={period}
-        />
-      )}
+      <UsageAccessGate>
+        {period === 'Today' ? (
+          <TodayUsageScreen />
+        ) : (
+          <HistoryView
+            key={period}
+            period={period}
+          />
+        )}
+      </UsageAccessGate>
 
     </View>
   );
@@ -1949,6 +2011,46 @@ const behaviourEntryStyles = StyleSheet.create({
     fontSize: 10,
     lineHeight: 16,
     color: '#D5E9DB',
+  },
+});
+
+const contentEntryStyles = StyleSheet.create({
+  card: {
+    marginHorizontal: 20,
+    marginTop: 8,
+    marginBottom: 2,
+    padding: 12,
+    borderRadius: 18,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  icon: {
+    width: 44,
+    height: 44,
+    borderRadius: 13,
+    backgroundColor: colors.primaryLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  label: {
+    fontSize: 9,
+    fontWeight: '700',
+    letterSpacing: 1,
+    color: colors.primary,
+  },
+  title: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
+  description: {
+    fontSize: 11,
+    lineHeight: 16,
+    color: colors.textSecondary,
   },
 });
 
