@@ -4,10 +4,48 @@ import type { AppStateStatus } from 'react-native';
 import { act, create } from 'react-test-renderer';
 import type { ReactTestRenderer } from 'react-test-renderer';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import type { NavigationContainerRefWithCurrent } from '@react-navigation/native';
+import * as featureFlags from '../../src/config/featureFlags';
 import AppNavigator from '../../src/navigation/AppNavigator';
+import type { RootStackParamList } from '../../src/navigation/types';
 import { CONTENT_CONSENT_VERSION } from '../../src/services/content/contentPrivacyService';
+import * as behaviourIntelligence from '../../src/services/behaviour/behaviourIntelligenceService';
+import type { BehaviourIntelligenceResult } from '../../src/services/behaviour/behaviourTypes';
 import { getTodayUsage } from '../../src/services/usage/usageService';
 import type { AppUsage } from '../../src/services/usage/usageService';
+
+jest.mock('../../src/config/featureFlags', () => ({
+  __esModule: true,
+  ...jest.requireActual('../../src/config/featureFlags'),
+}));
+
+jest.mock('@react-navigation/native', () => {
+  const navigation = jest.requireActual<typeof import('@react-navigation/native')>(
+    '@react-navigation/native',
+  );
+  const react = jest.requireActual<typeof import('react')>('react');
+  const testNavigationRef = navigation.createNavigationContainerRef<RootStackParamList>();
+  const testUnhandledAction = jest.fn();
+
+  return {
+    ...navigation,
+    testNavigationRef,
+    testUnhandledAction,
+    NavigationContainer: (
+      props: React.ComponentProps<typeof navigation.NavigationContainer<RootStackParamList>>,
+    ) =>
+      react.createElement(navigation.NavigationContainer<RootStackParamList>, {
+        ...props,
+        ref: testNavigationRef,
+        onUnhandledAction: testUnhandledAction,
+      }),
+  };
+});
+
+const {testNavigationRef, testUnhandledAction} = jest.requireMock<{
+  testNavigationRef: NavigationContainerRefWithCurrent<RootStackParamList>;
+  testUnhandledAction: jest.Mock;
+}>('@react-navigation/native');
 
 jest.mock('react-native-svg', () => ({
   __esModule: true,
@@ -20,6 +58,11 @@ jest.mock('react-native-svg', () => ({
 jest.mock('../../src/services/usage/usageService', () => ({
   ...jest.requireActual('../../src/services/usage/usageService'),
   getTodayUsage: jest.fn().mockResolvedValue([]),
+}));
+
+jest.mock('../../src/services/usage/usageHistoryService', () => ({
+  ...jest.requireActual('../../src/services/usage/usageHistoryService'),
+  getUsageHistory: jest.fn().mockResolvedValue([]),
 }));
 
 const appSettings = {
@@ -51,6 +94,7 @@ let screen: ReactTestRenderer | undefined;
 
 beforeEach(() => {
   jest.useFakeTimers({doNotFake: ['nextTick', 'setImmediate']});
+  testUnhandledAction.mockClear();
   for (const client of Object.values(modules)) {
     Object.values(client).forEach(method => method.mockReset());
   }
@@ -174,7 +218,7 @@ test('finishes onboarding without permissions and starts subsequent launches in 
   await visitPermissionIntro();
 
   expect(control('Continue to CognitiveGuard').props.disabled).toBe(false);
-  expect(control('Enable Accessibility Service').props.disabled).toBe(false);
+  expect(hasText('Accessibility Service')).toBe(false);
   expect(control('Enable Notifications').props.disabled).toBe(false);
   expect(control('Enable Display Over Other Apps').props.disabled).toBe(false);
   await press('Enable Notifications');
@@ -196,6 +240,7 @@ test('finishes onboarding without permissions and starts subsequent launches in 
 });
 
 test('refreshes permission state on launch and when navigating to the permission screen', async () => {
+  jest.replaceProperty(featureFlags, 'CONTENT_INTELLIGENCE_VISIBLE', true);
   await launch();
   expect(accessibility.hasAccessibilityPermission).toHaveBeenCalled();
   accessibility.hasAccessibilityPermission.mockResolvedValue(true);
@@ -209,6 +254,7 @@ test('refreshes permission state on launch and when navigating to the permission
 });
 
 test('refreshes after Android Settings and discards an older pending permission read', async () => {
+  jest.replaceProperty(featureFlags, 'CONTENT_INTELLIGENCE_VISIBLE', true);
   await launch();
   await visitPermissionIntro();
   const oldRead = deferred<boolean>();
@@ -237,6 +283,7 @@ test('refreshes after Android Settings and discards an older pending permission 
 });
 
 test('ignores duplicate permission requests and a response after unmount', async () => {
+  jest.replaceProperty(featureFlags, 'CONTENT_INTELLIGENCE_VISIBLE', true);
   const settings = deferred<void>();
   jest.mocked(Linking.sendIntent).mockReturnValue(settings.promise);
   await launch();
@@ -261,7 +308,8 @@ test('ignores duplicate permission requests and a response after unmount', async
   expect(appStateListeners.size).toBe(0);
 });
 
-test('keeps Content Intelligence accessible and blocks usage-dependent analytics without Usage Access', async () => {
+test('restoring Content Intelligence still lets users open it without Usage Access', async () => {
+  jest.replaceProperty(featureFlags, 'CONTENT_INTELLIGENCE_VISIBLE', true);
   appSettings.hasCompletedOnboarding.mockResolvedValue(true);
   await launch();
   await press('Usage');
@@ -275,6 +323,37 @@ test('keeps Content Intelligence accessible and blocks usage-dependent analytics
   expect(hasText('Your privacy comes first')).toBe(true);
   expect(hasText('Permission not enabled')).toBe(true);
   expect(accessibility.grantContentConsent).not.toHaveBeenCalled();
+});
+
+test('blocks direct Content Intelligence navigation and keeps usage, history, behaviour and summary accessible', async () => {
+  const pendingUsage = deferred<AppUsage[]>();
+  const pendingAnalysis = deferred<BehaviourIntelligenceResult>();
+  jest.mocked(getTodayUsage).mockReturnValueOnce(pendingUsage.promise);
+  jest.spyOn(behaviourIntelligence, 'getBehaviourIntelligence')
+    .mockReturnValue(pendingAnalysis.promise);
+  appSettings.hasCompletedOnboarding.mockResolvedValue(true);
+  usage.hasUsageAccess.mockResolvedValue(true);
+
+  await launch();
+  await press('Usage');
+  expect(hasText("Today's Usage")).toBe(true);
+  expect(hasText('Content Intelligence')).toBe(false);
+  expect(screen!.root.findAllByProps({accessibilityLabel: 'Short-form Content Intelligence'})).toHaveLength(0);
+  expect(testNavigationRef.getRootState()?.routeNames).not.toContain('ContentConsent');
+
+  await act(() => { testNavigationRef.navigate('ContentConsent'); });
+  expect(testUnhandledAction).toHaveBeenCalledTimes(1);
+  expect(testNavigationRef.getCurrentRoute()?.name).toBe('Usage');
+  expect(accessibility.getContentPrivacyStatus).not.toHaveBeenCalled();
+
+  await press('Week');
+  expect(hasText('Usage History')).toBe(true);
+  await act(() => { pendingUsage.resolve([]); });
+  await press('Overall Behaviour Intelligence');
+  expect(testNavigationRef.getCurrentRoute()?.name).toBe('BehaviourIntelligence');
+  expect(hasText('Digital behaviour analysis')).toBe(true);
+  await press('Get My Summary');
+  expect(hasText('Your Digital Story')).toBe(true);
 });
 
 test('revoking permissions on resume blocks only usage-dependent views and keeps Main open', async () => {

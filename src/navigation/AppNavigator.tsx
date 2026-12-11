@@ -4,6 +4,7 @@ import { ActivityIndicator } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { CONTENT_INTELLIGENCE_VISIBLE } from '../config/featureFlags';
 
 import AuthNavigator from './AuthNavigator';
 import MainTabNavigator from './MainTabNavigator';
@@ -176,14 +177,16 @@ function ApplicationStack() {
               />
             </Stack.Group>
 
-            <Stack.Screen
-              name="ContentConsent"
-              component={ContentConsentScreen}
-              options={{
-                animation: 'slide_from_right',
-                gestureEnabled: true,
-              }}
-            />
+            {CONTENT_INTELLIGENCE_VISIBLE && (
+              <Stack.Screen
+                name="ContentConsent"
+                component={ContentConsentScreen}
+                options={{
+                  animation: 'slide_from_right',
+                  gestureEnabled: true,
+                }}
+              />
+            )}
           </>
         )}
       </Stack.Navigator>

@@ -3,7 +3,7 @@
     <string name="app_name">CognitiveGuard</string>
 
     <string name="accessibility_service_description">
-        Accessibility access is optional for the Content Intelligence prototype. Event processing is disabled in this build. Enabling the service does not grant content consent. You can review the privacy disclosure, manage consent, and disable Accessibility access at any time.
+        Accessibility access is optional. Accessibility event processing is disabled in this build. You can manage this permission in Android Settings.
     </string>
 
 </resources>

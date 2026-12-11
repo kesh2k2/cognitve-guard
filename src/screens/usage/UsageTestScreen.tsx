@@ -24,6 +24,7 @@ import type {NativeStackNavigationProp} from '@react-navigation/native-stack';
 import type {RootStackParamList} from '../../navigation/types';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Svg, {Path} from 'react-native-svg';
+import {CONTENT_INTELLIGENCE_VISIBLE} from '../../config/featureFlags';
 
 
 import {
@@ -1885,20 +1886,38 @@ function UsageTestScreen() {
 
       </Pressable>
 
-      {/* Short-form Content Intelligence */}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Short-form Content Intelligence"
-        accessibilityHint="Opens content privacy and application settings"
-        onPress={() => navigation.navigate('ContentConsent')}
-        style={({pressed}) => [
-          contentEntryStyles.card,
-          pressed && behaviourEntryStyles.pressed,
-        ]}>
-        <View style={contentEntryStyles.icon}>
-          <Svg width={24} height={24} viewBox="0 0 24 24">
+      {CONTENT_INTELLIGENCE_VISIBLE && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Short-form Content Intelligence"
+          accessibilityHint="Opens content privacy and application settings"
+          onPress={() => navigation.navigate('ContentConsent')}
+          style={({pressed}) => [
+            contentEntryStyles.card,
+            pressed && behaviourEntryStyles.pressed,
+          ]}>
+          <View style={contentEntryStyles.icon}>
+            <Svg width={24} height={24} viewBox="0 0 24 24">
+              <Path
+                d="M4 4h16v16H4z M10 8l6 4-6 4z"
+                stroke={colors.primary}
+                strokeWidth={1.8}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                fill="none"
+              />
+            </Svg>
+          </View>
+          <View style={behaviourEntryStyles.content}>
+            <Text style={contentEntryStyles.label}>SHORT-FORM VIDEO</Text>
+            <Text style={contentEntryStyles.title}>Content Intelligence</Text>
+            <Text style={contentEntryStyles.description}>
+              Manage your content analysis preferences.
+            </Text>
+          </View>
+          <Svg width={20} height={20} viewBox="0 0 24 24">
             <Path
-              d="M4 4h16v16H4z M10 8l6 4-6 4z"
+              d="M5 12h14M12 5l7 7-7 7"
               stroke={colors.primary}
               strokeWidth={1.8}
               strokeLinecap="round"
@@ -1906,25 +1925,8 @@ function UsageTestScreen() {
               fill="none"
             />
           </Svg>
-        </View>
-        <View style={behaviourEntryStyles.content}>
-          <Text style={contentEntryStyles.label}>SHORT-FORM VIDEO</Text>
-          <Text style={contentEntryStyles.title}>Content Intelligence</Text>
-          <Text style={contentEntryStyles.description}>
-            Manage your content analysis preferences.
-          </Text>
-        </View>
-        <Svg width={20} height={20} viewBox="0 0 24 24">
-          <Path
-            d="M5 12h14M12 5l7 7-7 7"
-            stroke={colors.primary}
-            strokeWidth={1.8}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            fill="none"
-          />
-        </Svg>
-      </Pressable>
+        </Pressable>
+      )}
 
       {/* Existing usage content */}
 

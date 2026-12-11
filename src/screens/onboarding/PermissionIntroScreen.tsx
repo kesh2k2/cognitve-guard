@@ -9,6 +9,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import {CONTENT_INTELLIGENCE_VISIBLE} from '../../config/featureFlags';
 
 import {
   requestAccessibilityPermission,
@@ -140,14 +141,15 @@ function PermissionIntroScreen({
           {...permissionAction('notifications', requestNotifications)}
         />
 
-        {/* Accessibility */}
-        <PermissionCard
-          icon={<AccessibilityIcon />}
-          title="Accessibility Service"
-          description="Used to configure the optional Content Intelligence prototype. Event processing is disabled in this build."
-          optional
-          {...permissionAction('accessibility', requestAccessibilityPermission)}
-        />
+        {CONTENT_INTELLIGENCE_VISIBLE && (
+          <PermissionCard
+            icon={<AccessibilityIcon />}
+            title="Accessibility Service"
+            description="Used to configure the optional Content Intelligence prototype. Event processing is disabled in this build."
+            optional
+            {...permissionAction('accessibility', requestAccessibilityPermission)}
+          />
+        )}
 
         {/* Overlay */}
         <PermissionCard
