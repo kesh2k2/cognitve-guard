@@ -1,5 +1,7 @@
 import {NativeModules, Platform} from 'react-native';
 
+export const CONTENT_CONSENT_VERSION = '2.0';
+
 /**
  * Supported social media platforms.
  */
@@ -19,6 +21,10 @@ export type ContentPrivacyStatus = {
   trackingAllowed: boolean;
   selectedPackages: string[];
   featureVersion: string;
+
+  requiredConsentVersion: string;
+  grantedConsentVersion: string | null;
+  eventProcessingEnabled: boolean;
 };
 
 /**
@@ -42,7 +48,9 @@ type ContentPrivacyNativeModule = {
     SupportedContentApp[]
   >;
 
-  grantContentConsent(): Promise<boolean>;
+  grantContentConsent(
+    consentVersion: string,
+  ): Promise<boolean>;
 
   revokeContentConsent(): Promise<boolean>;
 
@@ -103,14 +111,17 @@ export const getSupportedContentApps =
   };
 
 /**
- * Record explicit user consent.
+ * Record explicit consent for the current
+ * metadata-only privacy disclosure.
  *
  * Call only after affirmative user action.
  */
 export const grantContentConsent =
   async (): Promise<boolean> => {
     return getNativeModule()
-      .grantContentConsent();
+      .grantContentConsent(
+        CONTENT_CONSENT_VERSION,
+      );
   };
 
 /**

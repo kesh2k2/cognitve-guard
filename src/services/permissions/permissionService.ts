@@ -1,5 +1,6 @@
 import {
   Linking,
+  NativeModules,
   PermissionsAndroid,
   Platform,
 } from 'react-native';
@@ -7,6 +8,7 @@ import {
 import {
   checkAllPermissions,
   checkNotificationPermission,
+  checkUsageAccessPermission,
   PermissionStatus,
 } from './permissionStatus';
 
@@ -38,7 +40,7 @@ export const requestUsageAccess =
  * Request notification permission.
  *
  * Android 13+ requires POST_NOTIFICATIONS.
- * Older Android versions grant notification access automatically.
+ * Earlier versions manage app notifications through Android Settings.
  */
 export const requestNotificationPermission =
   async (): Promise<boolean> => {
@@ -46,20 +48,21 @@ export const requestNotificationPermission =
       return false;
     }
 
-    if (Platform.Version < 33) {
-      return true;
-    }
-
     try {
+      if (Platform.Version < 33) {
+        await NativeModules.AppSettingsModule.openNotificationSettings();
+        return false;
+      }
+
       const result =
         await PermissionsAndroid.request(
           PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
         );
 
-      return (
-        result ===
-        PermissionsAndroid.RESULTS.GRANTED
-      );
+      if (result === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) {
+        await NativeModules.AppSettingsModule.openNotificationSettings();
+      }
+      return result === PermissionsAndroid.RESULTS.GRANTED;
     } catch (error) {
       console.error(
         'Failed to request notification permission:',
@@ -137,22 +140,10 @@ export const getPermissionStatus =
   };
 
 /**
- * Check whether all required permissions
- * are available.
- *
- * Overlay permission is optional.
+ * Usage Access is the only permission required by usage analytics.
  */
 export const areRequiredPermissionsGranted =
-  async (): Promise<boolean> => {
-    const status =
-      await checkAllPermissions();
-
-    return (
-      status.usageAccess &&
-      status.notifications &&
-      status.accessibility
-    );
-  };
+  checkUsageAccessPermission;
 
 /**
  * Request notification permission only.

@@ -7,6 +7,7 @@ import android.provider.Settings
 
 import com.cognitiveguard.content.ContentConfig
 import com.cognitiveguard.content.ContentPrivacyGate
+import com.cognitiveguard.content.ContentPrivacyState
 
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
@@ -101,67 +102,112 @@ class AccessibilityModule(
     }
 
     /**
-     * Return the current content privacy settings.
+     * Return a consistent snapshot of the current
+     * content privacy configuration.
+     *
+     * Local privacy preferences are captured under
+     * the shared synchronization lock.
      */
     @ReactMethod
     fun getContentPrivacyStatus(
         promise: Promise
     ) {
+
         executePrivacyOperation(promise) {
-
-            val result = Arguments.createMap()
-
-            val hasConsent =
-                privacyGate.hasConsent()
-
-            val trackingEnabled =
-                privacyGate.isTrackingEnabled()
 
             val accessibilityEnabled =
                 isAccessibilityEnabled()
 
-            val selectedPackages =
-                Arguments.createArray()
+            val result =
+                ContentPrivacyState.withLock {
 
-            privacyGate.getSelectedPackages()
-                .sorted()
-                .forEach { packageName ->
-                    selectedPackages.pushString(
-                        packageName
+                    val hasConsent =
+                        privacyGate.hasConsent()
+
+                    val trackingEnabled =
+                        privacyGate.isTrackingEnabled()
+
+                    val grantedConsentVersion =
+                        privacyGate.getGrantedConsentVersion()
+
+                    val selectedPackages =
+                        Arguments.createArray()
+
+                    privacyGate.getSelectedPackages()
+                        .sorted()
+                        .forEach { packageName ->
+
+                            selectedPackages.pushString(
+                                packageName
+                            )
+                        }
+
+                    val eventProcessingEnabled =
+                        ContentConfig.EVENT_PROCESSING_ENABLED
+
+                    val status = Arguments.createMap()
+
+                    status.putBoolean(
+                        "hasConsent",
+                        hasConsent
                     )
+
+                    status.putBoolean(
+                        "trackingEnabled",
+                        trackingEnabled
+                    )
+
+                    status.putBoolean(
+                        "accessibilityEnabled",
+                        accessibilityEnabled
+                    )
+
+                    status.putBoolean(
+                        "trackingAllowed",
+                        hasConsent &&
+                            trackingEnabled &&
+                            accessibilityEnabled &&
+                            eventProcessingEnabled
+                    )
+
+                    status.putArray(
+                        "selectedPackages",
+                        selectedPackages
+                    )
+
+                    status.putString(
+                        "featureVersion",
+                        ContentConfig.FEATURE_VERSION
+                    )
+
+                    status.putString(
+                        "requiredConsentVersion",
+                        ContentPrivacyGate.CONSENT_VERSION
+                    )
+
+                    if (grantedConsentVersion == null) {
+
+                        status.putNull(
+                            "grantedConsentVersion"
+                        )
+
+                    } else {
+
+                        status.putString(
+                            "grantedConsentVersion",
+                            grantedConsentVersion
+                        )
+                    }
+
+                    status.putBoolean(
+                        "eventProcessingEnabled",
+                        eventProcessingEnabled
+                    )
+
+                    status
                 }
 
-            result.putBoolean(
-                "hasConsent",
-                hasConsent
-            )
-
-            result.putBoolean(
-                "trackingEnabled",
-                trackingEnabled
-            )
-
-            result.putBoolean(
-                "accessibilityEnabled",
-                accessibilityEnabled
-            )
-
-            result.putBoolean(
-                "trackingAllowed",
-                trackingEnabled &&
-                    accessibilityEnabled
-            )
-
-            result.putArray(
-                "selectedPackages",
-                selectedPackages
-            )
-
-            result.putString(
-                "featureVersion",
-                ContentConfig.FEATURE_VERSION
-            )
-
+            // Resolve outside the synchronization lock.
             promise.resolve(result)
         }
     }
@@ -276,18 +322,31 @@ class AccessibilityModule(
     }
 
     /**
-     * Record affirmative user consent.
-     *
-     * Must only be called after the user
-     * explicitly accepts the consent disclosure.
+     * Record affirmative consent for the
+     * currently required privacy disclosure.
      */
     @ReactMethod
     fun grantContentConsent(
+        consentVersion: String,
         promise: Promise
     ) {
+
         executePrivacyOperation(promise) {
 
-            privacyGate.grantConsent()
+            val success =
+                privacyGate.grantConsent(
+                    consentVersion
+                )
+
+            if (!success) {
+
+                promise.reject(
+                    "CONTENT_CONSENT_VERSION_MISMATCH",
+                    "The privacy disclosure version is outdated. Please update the application."
+                )
+
+                return@executePrivacyOperation
+            }
 
             promise.resolve(true)
         }

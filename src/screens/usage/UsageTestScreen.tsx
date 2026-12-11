@@ -36,6 +36,7 @@ import {getUsageHistory, getRecentDateRange, formatLocalDate, HistoricalAppUsage
 
 import colors from '../../theme/colors';
 import typography from '../../theme/typography';
+import UsageAccessGate from './UsageAccessGate';
 
 function formatUsageTime(
   milliseconds: number,
@@ -130,6 +131,14 @@ function TodayUsageScreen() {
 
   const isLoadingUsage = useRef(false);
   const hasLoadedUsage = useRef(false);
+  const usageMounted = useRef(false);
+
+  useEffect(() => {
+    usageMounted.current = true;
+    return () => {
+      usageMounted.current = false;
+    };
+  }, []);
 
   const fadeAnimation = useRef(
     new Animated.Value(0),
@@ -165,6 +174,9 @@ function TodayUsageScreen() {
       try {
         const data =
           await getTodayUsage();
+        if (!usageMounted.current) {
+          return;
+        }
 
         setUsage(data);
 
@@ -216,6 +228,9 @@ function TodayUsageScreen() {
         }
         hasLoadedUsage.current = true;
       } catch (err) {
+        if (!usageMounted.current) {
+          return;
+        }
         console.error(
           'Usage loading failed:',
           err,
@@ -226,8 +241,10 @@ function TodayUsageScreen() {
         );
       } finally {
         isLoadingUsage.current = false;
-        setLoading(false);
-        setRefreshing(false);
+        if (usageMounted.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
     [
@@ -1911,14 +1928,16 @@ function UsageTestScreen() {
 
       {/* Existing usage content */}
 
-      {period === 'Today' ? (
-        <TodayUsageScreen />
-      ) : (
-        <HistoryView
-          key={period}
-          period={period}
-        />
-      )}
+      <UsageAccessGate>
+        {period === 'Today' ? (
+          <TodayUsageScreen />
+        ) : (
+          <HistoryView
+            key={period}
+            period={period}
+          />
+        )}
+      </UsageAccessGate>
 
     </View>
   );

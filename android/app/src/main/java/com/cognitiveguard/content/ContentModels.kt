@@ -11,10 +11,7 @@ enum class ContentPlatform {
 }
 
 /**
- * Content formats used by the detection engine.
- *
- * Only confirmed short-form videos are eligible
- * for content classification.
+ * Supported content formats.
  */
 enum class ContentFormat {
     SHORT_FORM_VIDEO,
@@ -25,7 +22,7 @@ enum class ContentFormat {
 }
 
 /**
- * Supported short-form video content categories.
+ * Supported short-form video categories.
  */
 enum class ContentCategory {
     EDUCATION,
@@ -42,7 +39,7 @@ enum class ContentCategory {
 }
 
 /**
- * Rule-based detection confidence levels.
+ * Rule-based confidence levels.
  *
  * These are not statistically calibrated
  * probabilities.
@@ -55,10 +52,9 @@ enum class DetectionConfidence {
 }
 
 /**
- * Privacy-safe content detection result.
+ * Minimal content detection result.
  *
- * Raw captions, titles, messages, screenshots
- * and other personal content must not be stored
+ * Raw screen content must never be stored
  * in this model.
  */
 data class ContentDetectionResult(
@@ -83,10 +79,48 @@ data class ContentDetectionResult(
 
 ) {
 
+    /**
+     * Validate the platform and package association.
+     */
+    val isPlatformConsistent: Boolean
+        get() = when (platform) {
+
+            ContentPlatform.YOUTUBE ->
+                packageName in
+                    ContentConfig.YOUTUBE_PACKAGES
+
+            ContentPlatform.FACEBOOK ->
+                packageName in
+                    ContentConfig.FACEBOOK_PACKAGES
+
+            ContentPlatform.INSTAGRAM ->
+                packageName in
+                    ContentConfig.INSTAGRAM_PACKAGES
+
+            ContentPlatform.TIKTOK ->
+                packageName in
+                    ContentConfig.TIKTOK_PACKAGES
+        }
+
+    /**
+     * Validate the basic detection result.
+     */
+    val isValid: Boolean
+        get() =
+            eventTimestampMs > 0L &&
+                isPlatformConsistent
+
+    /**
+     * Only confirmed public short-form videos
+     * with high format confidence are eligible.
+     *
+     * Eligibility does not establish user consent
+     * or authorize actual content tracking.
+     */
     val isEligibleForTracking: Boolean
         get() =
-            ContentConfig.isSupportedPackage(packageName) &&
-            isConfirmedPublicSurface &&
-            format == ContentFormat.SHORT_FORM_VIDEO &&
-            formatConfidence == DetectionConfidence.HIGH
+            isValid &&
+                isConfirmedPublicSurface &&
+                format == ContentFormat.SHORT_FORM_VIDEO &&
+                formatConfidence == DetectionConfidence.HIGH
 }

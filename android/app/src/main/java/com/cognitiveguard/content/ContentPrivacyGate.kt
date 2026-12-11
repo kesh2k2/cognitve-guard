@@ -6,7 +6,8 @@ import android.content.Context
  * Central privacy and consent gate for
  * Short-Form Content Intelligence.
  *
- * Tracking is disabled by default.
+ * All privacy operations use the shared
+ * process-local synchronization coordinator.
  */
 class ContentPrivacyGate(context: Context) {
 
@@ -33,193 +34,279 @@ class ContentPrivacyGate(context: Context) {
         private const val KEY_SELECTED_PACKAGES =
             "selected_packages"
 
-        private const val CONSENT_VERSION = "1.0"
+        /**
+         * Metadata-only prototype consent version.
+         *
+         * Screen content inspection requires a
+         * separate disclosure and consent version.
+         */
+        const val CONSENT_VERSION = "2.0"
     }
 
     /**
-     * Check whether valid explicit consent exists.
+     * Check whether current explicit consent exists.
      */
-    fun hasConsent(): Boolean {
+    fun hasConsent(): Boolean =
+        ContentPrivacyState.withLock {
 
-        val granted = preferences.getBoolean(
-            KEY_CONSENT_GRANTED,
-            false
-        )
-
-        val version = preferences.getString(
-            KEY_CONSENT_VERSION,
-            null
-        )
-
-        return granted && version == CONSENT_VERSION
-    }
-
-    /**
-     * Record explicit consent.
-     *
-     * Must only be called following an affirmative
-     * user action in the consent interface.
-     *
-     * Granting consent does not enable tracking.
-     */
-    fun grantConsent() {
-
-        preferences.edit()
-            .putBoolean(KEY_CONSENT_GRANTED, true)
-            .putString(
-                KEY_CONSENT_VERSION,
-                CONSENT_VERSION
+            val granted = preferences.getBoolean(
+                KEY_CONSENT_GRANTED,
+                false
             )
-            .putBoolean(KEY_TRACKING_ENABLED, false)
-            .apply()
-    }
+
+            val version = preferences.getString(
+                KEY_CONSENT_VERSION,
+                null
+            )
+
+            granted && version == CONSENT_VERSION
+        }
 
     /**
-     * Revoke consent and disable future tracking.
+     * Return the previously granted consent version.
+     *
+     * This may be an outdated version.
+     */
+    fun getGrantedConsentVersion(): String? =
+        ContentPrivacyState.withLock {
+
+            val granted = preferences.getBoolean(
+                KEY_CONSENT_GRANTED,
+                false
+            )
+
+            if (!granted) {
+                return@withLock null
+            }
+
+            preferences.getString(
+                KEY_CONSENT_VERSION,
+                null
+            )
+        }
+
+    /**
+     * Grant consent only for the current disclosure.
+     *
+     * Granting consent resets previous selections
+     * and does not enable tracking.
+     */
+    fun grantConsent(
+        consentVersion: String
+    ): Boolean =
+        ContentPrivacyState.withLock {
+
+            if (consentVersion != CONSENT_VERSION) {
+                return@withLock false
+            }
+
+            preferences.edit()
+                .putBoolean(
+                    KEY_CONSENT_GRANTED,
+                    true
+                )
+                .putString(
+                    KEY_CONSENT_VERSION,
+                    CONSENT_VERSION
+                )
+                .putBoolean(
+                    KEY_TRACKING_ENABLED,
+                    false
+                )
+                .remove(KEY_SELECTED_PACKAGES)
+                .apply()
+
+            ContentPrivacyState.invalidate()
+
+            true
+        }
+
+    /**
+     * Revoke consent, disable tracking and
+     * clear temporary processing state.
      */
     fun revokeConsent() {
 
-        preferences.edit()
-            .putBoolean(KEY_CONSENT_GRANTED, false)
-            .putBoolean(KEY_TRACKING_ENABLED, false)
-            .remove(KEY_CONSENT_VERSION)
-            .remove(KEY_SELECTED_PACKAGES)
-            .apply()
+        ContentPrivacyState.withLock {
+
+            preferences.edit()
+                .putBoolean(
+                    KEY_CONSENT_GRANTED,
+                    false
+                )
+                .putBoolean(
+                    KEY_TRACKING_ENABLED,
+                    false
+                )
+                .remove(KEY_CONSENT_VERSION)
+                .remove(KEY_SELECTED_PACKAGES)
+                .apply()
+
+            ContentPrivacyState.invalidate()
+        }
     }
 
     /**
-     * Return applications explicitly selected
-     * by the user.
+     * Return supported applications explicitly
+     * selected by the user.
      */
-    fun getSelectedPackages(): Set<String> {
+    fun getSelectedPackages(): Set<String> =
+        ContentPrivacyState.withLock {
 
-        val selected = preferences.getStringSet(
-            KEY_SELECTED_PACKAGES,
-            emptySet<String>()
-        ) ?: emptySet()
-
-        return selected
-            .filter {
-                ContentConfig.isSupportedPackage(it)
+            if (!hasConsent()) {
+                return@withLock emptySet<String>()
             }
-            .toSet()
-    }
+
+            val selected =
+                preferences.getStringSet(
+                    KEY_SELECTED_PACKAGES,
+                    emptySet<String>()
+                ) ?: emptySet()
+
+            selected
+                .filter {
+                    ContentConfig.isSupportedPackage(it)
+                }
+                .toSet()
+        }
 
     /**
-     * Save supported applications selected
-     * by the user.
+     * Update selected applications and invalidate
+     * temporary processing state.
      */
     fun setSelectedPackages(
         packageNames: Set<String>
-    ): Boolean {
+    ): Boolean =
+        ContentPrivacyState.withLock {
 
-        if (!hasConsent()) {
-            return false
-        }
-
-        val supportedPackages = packageNames
-            .filter {
-                ContentConfig.isSupportedPackage(it)
+            if (!hasConsent()) {
+                return@withLock false
             }
-            .toSet()
 
-        val editor = preferences.edit()
-            .putStringSet(
-                KEY_SELECTED_PACKAGES,
-                supportedPackages
-            )
+            val supportedPackages = packageNames
+                .filter {
+                    ContentConfig.isSupportedPackage(it)
+                }
+                .toSet()
 
-        if (supportedPackages.isEmpty()) {
-            editor.putBoolean(
-                KEY_TRACKING_ENABLED,
-                false
-            )
+            val editor = preferences.edit()
+                .putStringSet(
+                    KEY_SELECTED_PACKAGES,
+                    supportedPackages
+                )
+
+            if (supportedPackages.isEmpty()) {
+
+                editor.putBoolean(
+                    KEY_TRACKING_ENABLED,
+                    false
+                )
+            }
+
+            editor.apply()
+
+            ContentPrivacyState.invalidate()
+
+            true
         }
 
-        editor.apply()
-
-        return true
-    }
-
     /**
-     * Check whether content tracking is active.
+     * Check whether the user has configured
+     * and enabled content tracking.
+     *
+     * This represents the saved preference,
+     * not actual event processing activity.
      */
-    fun isTrackingEnabled(): Boolean {
+    fun isTrackingEnabled(): Boolean =
+        ContentPrivacyState.withLock {
 
-        return hasConsent() &&
-            preferences.getBoolean(
-                KEY_TRACKING_ENABLED,
-                ContentConfig.DEFAULT_TRACKING_ENABLED
-            ) &&
-            getSelectedPackages().isNotEmpty()
-    }
+            hasConsent() &&
+                preferences.getBoolean(
+                    KEY_TRACKING_ENABLED,
+                    ContentConfig.DEFAULT_TRACKING_ENABLED
+                ) &&
+                getSelectedPackages().isNotEmpty()
+        }
 
     /**
-     * Enable or pause content tracking.
+     * Enable or pause tracking preferences.
+     *
+     * Both operations invalidate previous
+     * temporary event state.
      */
     fun setTrackingEnabled(
         enabled: Boolean
-    ): Boolean {
+    ): Boolean =
+        ContentPrivacyState.withLock {
 
-        if (enabled) {
+            if (enabled) {
 
-            if (!hasConsent()) {
-                return false
+                if (!hasConsent()) {
+                    return@withLock false
+                }
+
+                if (getSelectedPackages().isEmpty()) {
+                    return@withLock false
+                }
             }
 
-            if (getSelectedPackages().isEmpty()) {
-                return false
-            }
+            preferences.edit()
+                .putBoolean(
+                    KEY_TRACKING_ENABLED,
+                    enabled
+                )
+                .apply()
+
+            ContentPrivacyState.invalidate()
+
+            true
         }
 
-        preferences.edit()
-            .putBoolean(
-                KEY_TRACKING_ENABLED,
-                enabled
-            )
-            .apply()
-
-        return true
-    }
-
     /**
-     * First privacy check.
-     *
-     * Must be performed before inspecting
-     * any application content.
+     * Validate whether metadata processing
+     * is permitted for the specified package.
      */
     fun canInspectPackage(
         packageName: String?
-    ): Boolean {
+    ): Boolean =
+        ContentPrivacyState.withLock {
 
-        if (packageName == null) {
-            return false
+            if (!ContentConfig.EVENT_PROCESSING_ENABLED) {
+                return@withLock false
+            }
+
+            if (packageName == null) {
+                return@withLock false
+            }
+
+            if (!isTrackingEnabled()) {
+                return@withLock false
+            }
+
+            if (!ContentConfig.isSupportedPackage(
+                    packageName
+                )
+            ) {
+                return@withLock false
+            }
+
+            packageName in getSelectedPackages()
         }
-
-        if (!isTrackingEnabled()) {
-            return false
-        }
-
-        if (!ContentConfig.isSupportedPackage(
-                packageName
-            )
-        ) {
-            return false
-        }
-
-        return packageName in getSelectedPackages()
-    }
 
     /**
-     * Final eligibility check before accepting
-     * a content detection result.
+     * Future content detection eligibility check.
+     *
+     * Metadata-only consent does not authorize
+     * actual content classification or tracking.
      */
+    @Suppress("UNUSED_PARAMETER")
     fun canTrackContent(
         result: ContentDetectionResult
-    ): Boolean {
+    ): Boolean =
+        ContentPrivacyState.withLock {
 
-        return canInspectPackage(
-            result.packageName
-        ) && result.isEligibleForTracking
-    }
+            // Requires a future implementation and
+            // separate explicit content consent.
+            false
+        }
 }

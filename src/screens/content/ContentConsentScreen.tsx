@@ -30,6 +30,7 @@ import typography from '../../theme/typography';
 import shadows from '../../theme/shadows';
 
 import {
+  CONTENT_CONSENT_VERSION,
   getContentPrivacyStatus,
   getSupportedContentApps,
   grantContentConsent,
@@ -51,6 +52,8 @@ import {
 type Props = {
   navigation: {
     goBack: () => void;
+    addListener?: (event: 'focus', listener: () => void) => () => void;
+    isFocused?: () => boolean;
   };
 };
 
@@ -246,7 +249,10 @@ function ContentConsentScreen({
 
   const mounted = useRef(false);
   const operationRunning = useRef(false);
+  const openingAccessibilitySettings = useRef(false);
   const requestId = useRef(0);
+  const refreshing = useRef(false);
+  const previousStatus = useRef<ContentPrivacyStatus | null>(null);
 
   const fadeAnim =
     useRef(new Animated.Value(0)).current;
@@ -256,7 +262,12 @@ function ContentConsentScreen({
 
   const loadData = useCallback(
     async (preserveSelection = false) => {
+      if (!mounted.current || refreshing.current) {
+        return;
+      }
       const currentRequest = ++requestId.current;
+      refreshing.current = true;
+      setLoading(true);
 
       try {
         setError(null);
@@ -274,6 +285,22 @@ function ContentConsentScreen({
           return;
         }
 
+        if (
+          privacyStatus.requiredConsentVersion !== CONTENT_CONSENT_VERSION ||
+          (privacyStatus.hasConsent &&
+            privacyStatus.grantedConsentVersion !== CONTENT_CONSENT_VERSION)
+        ) {
+          throw new Error('Consent version mismatch.');
+        }
+
+        const previous = previousStatus.current;
+        const consentChanged = !previous ||
+          previous.hasConsent !== privacyStatus.hasConsent ||
+          previous.grantedConsentVersion !== privacyStatus.grantedConsentVersion;
+        previousStatus.current = privacyStatus;
+        if (consentChanged) {
+          setAgreed(false);
+        }
         setStatus(privacyStatus);
         setApplications(apps);
 
@@ -281,9 +308,9 @@ function ContentConsentScreen({
           apps.map(app => app.packageName),
         );
 
-        setSelectedPackages(previous => {
-          const source = preserveSelection
-            ? previous
+        setSelectedPackages(previousSection => {
+          const source = preserveSelection && !consentChanged
+            ? previousSection
             : privacyStatus.selectedPackages;
 
           return source.filter(packageName =>
@@ -295,10 +322,13 @@ function ContentConsentScreen({
           mounted.current &&
           currentRequest === requestId.current
         ) {
+          previousStatus.current = null;
           setStatus(null);
+          setAgreed(false);
+          setSelectedPackages([]);
 
           setError(
-            'Unable to read content privacy settings. Please try again.',
+            'Unable to read compatible privacy settings. Please rebuild or update the app and try again.',
           );
         }
       } finally {
@@ -306,6 +336,7 @@ function ContentConsentScreen({
           mounted.current &&
           currentRequest === requestId.current
         ) {
+          refreshing.current = false;
           setLoading(false);
         }
       }
@@ -334,15 +365,21 @@ function ContentConsentScreen({
 
     animation.start();
 
+    const refreshFocusedScreen = () => {
+      if (!operationRunning.current && navigation.isFocused?.() !== false) {
+        loadData(true);
+      }
+    };
+    const unsubscribeFocus = navigation.addListener?.('focus', refreshFocusedScreen);
     const subscription =
       AppState.addEventListener(
         'change',
         nextState => {
-          if (
-            nextState === 'active' &&
-            !operationRunning.current
-          ) {
-            loadData(true);
+          if (nextState === 'active') {
+            refreshFocusedScreen();
+          } else if (!operationRunning.current && refreshing.current) {
+            requestId.current += 1;
+            refreshing.current = false;
           }
         },
       );
@@ -350,15 +387,17 @@ function ContentConsentScreen({
     return () => {
       mounted.current = false;
       requestId.current += 1;
+      refreshing.current = false;
+      unsubscribeFocus?.();
       subscription.remove();
       animation.stop();
     };
-  }, [loadData, fadeAnim, slideAnim]);
+  }, [loadData, fadeAnim, slideAnim, navigation]);
 
   const toggleApplication = (
     packageName: string,
   ) => {
-    if (busy) {
+    if (busy || refreshing.current) {
       return;
     }
 
@@ -374,7 +413,7 @@ function ContentConsentScreen({
   const runOperation = async (
     operation: () => Promise<void>,
   ) => {
-    if (operationRunning.current) {
+    if (operationRunning.current || refreshing.current) {
       return;
     }
 
@@ -393,7 +432,8 @@ function ContentConsentScreen({
     } catch {
       if (mounted.current) {
         await loadData();
-
+      }
+      if (mounted.current) {
         Alert.alert(
           'Unable to complete action',
           'Please review your current privacy settings and try again.',
@@ -421,34 +461,15 @@ function ContentConsentScreen({
   const handleEnable = () => {
     if (
       !status ||
+      !status.accessibilityEnabled ||
       busy ||
+      refreshing.current ||
       selectedPackages.length === 0
     ) {
       return;
     }
 
     if (!status.hasConsent && !agreed) {
-      return;
-    }
-
-    if (!status.accessibilityEnabled) {
-      Alert.alert(
-        'Accessibility access required',
-        'Enable CognitiveGuard in Android Accessibility settings, then return here.',
-        [
-          {
-            text: 'Cancel',
-            style: 'cancel',
-          },
-          {
-            text: 'Open settings',
-            onPress: () => {
-              requestAccessibilityPermission();
-            },
-          },
-        ],
-      );
-
       return;
     }
 
@@ -477,6 +498,18 @@ function ContentConsentScreen({
         setAgreed(false);
       }
     });
+  };
+
+  const openAccessibilitySettings = async () => {
+    if (openingAccessibilitySettings.current) {
+      return;
+    }
+    openingAccessibilitySettings.current = true;
+    try {
+      await requestAccessibilityPermission();
+    } finally {
+      openingAccessibilitySettings.current = false;
+    }
   };
 
   const handlePause = () => {
@@ -540,7 +573,8 @@ function ContentConsentScreen({
 
   const canEnable =
     !busy &&
-    status !== null &&
+    !loading &&
+    status?.accessibilityEnabled === true &&
     selectedPackages.length > 0 &&
     (status.hasConsent || agreed);
 
@@ -549,7 +583,9 @@ function ContentConsentScreen({
     : !status.accessibilityEnabled
       ? 'Permission required'
       : status.trackingEnabled
-        ? 'Monitoring configured'
+        ? status.eventProcessingEnabled
+          ? 'Monitoring configured'
+          : 'Configured — processing disabled'
         : 'Paused';
 
   return (
@@ -570,7 +606,7 @@ function ContentConsentScreen({
           </Text>
 
           <Text style={styles.headerSubtitle}>
-            Short-form video awareness
+            Metadata-only prototype
           </Text>
         </View>
 
@@ -657,9 +693,9 @@ function ContentConsentScreen({
               </Text>
 
               <Text style={styles.heroDescription}>
-                Discover the types of short-form
-                content you consume and build
-                healthier digital habits.
+                Explore an experimental approach to
+                digital wellbeing. Video recognition
+                is not available in this version.
               </Text>
 
               <View style={styles.heroPrivacy}>
@@ -698,47 +734,12 @@ function ContentConsentScreen({
               </View>
 
               <Text style={styles.description}>
-                Content detection is not yet
-                available in this development
-                version. These settings configure
-                your future monitoring preferences.
+                These settings authorize a metadata-only
+                prototype. {status.eventProcessingEnabled
+                  ? 'Processing is permitted only when privacy and device safeguards allow it.'
+                  : 'Event processing is disabled in this build.'} Video detection and
+                classification are not available.
               </Text>
-            </View>
-
-            {/* Accessibility permission */}
-
-            <View style={styles.card}>
-              <View style={styles.row}>
-                <View style={styles.smallIcon}>
-                  <Icon name="shield" />
-                </View>
-
-                <View style={styles.flex}>
-                  <Text style={styles.itemTitle}>
-                    Accessibility access
-                  </Text>
-
-                  <Text style={styles.description}>
-                    {status.accessibilityEnabled
-                      ? 'Permission enabled'
-                      : 'Permission not enabled'}
-                  </Text>
-                </View>
-              </View>
-
-              {!status.accessibilityEnabled && (
-                <Pressable
-                  style={styles.secondaryButton}
-                  disabled={busy}
-                  onPress={() => {
-                    requestAccessibilityPermission();
-                  }}>
-                  <Text
-                    style={styles.secondaryButtonText}>
-                    Open Accessibility settings
-                  </Text>
-                </Pressable>
-              )}
             </View>
 
             {/* Privacy disclosure */}
@@ -755,24 +756,25 @@ function ContentConsentScreen({
               </View>
 
               <Text style={styles.description}>
-                When implemented, this feature will
-                use Android Accessibility to inspect
-                supported public short-video
-                interfaces and accessible titles
-                or captions on your device.
+                With your permission, this prototype uses
+                Android Accessibility events from selected
+                apps to process application identifiers,
+                scroll and window event types, and event
+                times based on device uptime.
               </Text>
 
               <Text style={styles.description}>
-                These signals will be used to
-                estimate content categories and
-                viewing patterns.
+                Accessibility is a sensitive Android permission.
+                Events may occur on private screens too.
+                This prototype does not inspect screen text,
+                titles, captions, or accessibility nodes.
               </Text>
 
               {[
-                'Analysis is designed to stay on your device.',
-                'Raw titles and captions will not be retained.',
-                'Private screens, messages and passwords are excluded.',
-                'Long-form videos and live streams are excluded.',
+                'Prototype event processing stays on your device.',
+                'Titles, captions, messages and passwords are not read by this processor.',
+                'Temporary filter timestamps are held in memory only.',
+                'Event metadata is not saved to a database or sent to a server.',
                 'You can pause monitoring or revoke consent.',
               ].map(item => (
                 <View
@@ -788,10 +790,10 @@ function ContentConsentScreen({
 
               <View style={styles.notice}>
                 <Text style={styles.noticeText}>
-                  Content recognition may be
-                  incomplete or inaccurate.
-                  Uncertain content will not be
-                  assigned a confirmed category.
+                  Scroll and window events do not identify videos
+                  or distinguish private and public screens.
+                  Future screen-content analysis requires a
+                  separate disclosure and fresh consent.
                 </Text>
               </View>
             </View>
@@ -890,13 +892,52 @@ function ContentConsentScreen({
                 <CheckBox checked={agreed} />
 
                 <Text style={styles.consentText}>
-                  I understand the information above
-                  and agree to on-device short-form
-                  content analysis for my selected
-                  applications.
+                  I understand the information above and agree
+                  to on-device processing of interaction
+                  metadata from my selected applications
+                  for this experimental prototype.
                 </Text>
               </Pressable>
             )}
+
+            {/* Accessibility permission */}
+
+            <View style={styles.card}>
+              <View style={styles.row}>
+                <View style={styles.smallIcon}>
+                  <Icon name="shield" />
+                </View>
+
+                <View style={styles.flex}>
+                  <Text style={styles.itemTitle}>
+                    Accessibility access
+                  </Text>
+
+                  <Text style={styles.description}>
+                    {status.accessibilityEnabled
+                      ? 'Permission enabled'
+                      : 'Permission not enabled'}
+                  </Text>
+                </View>
+              </View>
+
+              {!status.accessibilityEnabled && (
+                <Pressable
+                  style={styles.secondaryButton}
+                  disabled={busy || (!status.hasConsent && !agreed)}
+                  onPress={openAccessibilitySettings}>
+                  <Text
+                    style={styles.secondaryButtonText}>
+                    Open Accessibility settings
+                  </Text>
+                </Pressable>
+              )}
+              {!status.accessibilityEnabled && !status.hasConsent && !agreed && (
+                <Text style={styles.description}>
+                  Review the disclosure and tick the consent checkbox before opening settings.
+                </Text>
+              )}
+            </View>
 
             {/* Actions */}
 
@@ -951,7 +992,7 @@ function ContentConsentScreen({
                     style={styles.primaryButtonText}>
                     {status.hasConsent
                       ? 'Resume monitoring'
-                      : 'Enable Content Intelligence'}
+                      : 'Enable metadata prototype'}
                   </Text>
                 )}
               </Pressable>
