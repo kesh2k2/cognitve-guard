@@ -3,6 +3,7 @@ export type AppAnalyticsParams = {
   packageName: string;
   appName: string;
   appIcon?: string;
+  initialPeriod?: 'today' | 'week' | 'month';
 };
 
 export type DetailedAnalyticsParams =

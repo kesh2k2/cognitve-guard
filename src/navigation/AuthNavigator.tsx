@@ -10,6 +10,7 @@ import HowItWorksScreen from '../screens/onboarding/HowItWorksScreen';
 import PrivacyFirstScreen from '../screens/onboarding/PrivacyFirstScreen';
 
 import PermissionIntroScreen from '../screens/onboarding/PermissionIntroScreen';
+import {saveOnboardingStep} from '../services/permissions/onboardingService';
 
 const Stack = createNativeStackNavigator<AuthStackParamList>();
 
@@ -17,6 +18,7 @@ function AuthNavigator({ onComplete }: { onComplete: () => Promise<void> }) {
   return (
     <Stack.Navigator
       initialRouteName="Welcome"
+      screenListeners={({route}) => ({focus: () => saveOnboardingStep(route.name)})}
       screenOptions={{
         headerShown: false,
       }}

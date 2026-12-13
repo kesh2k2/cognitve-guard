@@ -1,5 +1,6 @@
 
 import React, {
+  useCallback,
   useEffect,
   useMemo,
   useState,
@@ -7,7 +8,6 @@ import React, {
 
 import {
   ActivityIndicator,
-  AppState,
   Image,
   Pressable,
   RefreshControl,
@@ -17,9 +17,8 @@ import {
   View,
 } from 'react-native';
 
-import {
-  useIsFocused,
-} from '@react-navigation/native';
+import {useFocusedUsageRefresh} from '../../hooks/useFocusedUsageRefresh';
+import type {UsageRefreshMode} from '../../hooks/useFocusedUsageRefresh';
 
 import {
   useSafeAreaInsets,
@@ -67,7 +66,6 @@ const DARK_GREEN = '#173E35';
 
 const LIGHT_GREEN = '#B8DFCA';
 
-const REFRESH_INTERVAL = 5000;
 
 function MoonIcon({
   size = 24,
@@ -126,8 +124,6 @@ function NightTimeAnalyticsScreen({
 }: Props) {
   const insets = useSafeAreaInsets();
 
-  const focused = useIsFocused();
-
   const {
     packageName,
     appName,
@@ -149,9 +145,6 @@ function NightTimeAnalyticsScreen({
   const [error, setError] =
     useState(false);
 
-  const [refreshKey, setRefreshKey] =
-    useState(0);
-
   const [iconFailed, setIconFailed] =
     useState(false);
 
@@ -168,101 +161,26 @@ function NightTimeAnalyticsScreen({
         ? 'Week'
         : 'Month';
 
-  /**
-   * Refresh recorded sessions while this
-   * screen is focused and the app is active.
-   */
-
-  useEffect(() => {
-    if (!focused) {
-      return;
+  const loadAnalytics = useCallback(async (mode: UsageRefreshMode, isCurrent: () => boolean) => {
+    if (mode === 'focus') setLoading(true);
+    setRefreshing(mode === 'manual');
+    try {
+      const data = await getAppSessionAnalytics(packageName, startDate, endDate);
+      if (!isCurrent()) return;
+      const updatedAt = new Date(data.snapshotAtMs ?? Date.now());
+      setAnalytics(data);
+      setLastUpdated(updatedAt);
+      setError(false);
+    } catch {
+      if (isCurrent()) setError(true);
+    } finally {
+      if (isCurrent()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-
-    let alive = true;
-
-    let running = false;
-
-    const load = async () => {
-      if (
-        !alive ||
-        running ||
-        AppState.currentState !== 'active'
-      ) {
-        return;
-      }
-
-      running = true;
-
-      try {
-        const result =
-          await getAppSessionAnalytics(
-            packageName,
-            startDate,
-            endDate,
-          );
-
-        if (!alive) {
-          return;
-        }
-
-        setAnalytics(result);
-
-        setLastUpdated(new Date());
-
-        setError(false);
-
-      } catch (err) {
-        if (alive) {
-          setError(true);
-
-          console.error(
-            'Night-time analytics error:',
-            err,
-          );
-        }
-
-      } finally {
-        running = false;
-
-        if (alive) {
-          setLoading(false);
-          setRefreshing(false);
-        }
-      }
-    };
-
-    void load();
-
-    const interval = setInterval(
-      () => void load(),
-      REFRESH_INTERVAL,
-    );
-
-    const subscription =
-      AppState.addEventListener(
-        'change',
-        state => {
-          if (state === 'active') {
-            void load();
-          }
-        },
-      );
-
-    return () => {
-      alive = false;
-
-      clearInterval(interval);
-
-      subscription.remove();
-    };
-
-  }, [
-    focused,
-    packageName,
-    startDate,
-    endDate,
-    refreshKey,
-  ]);
+  }, [packageName, startDate, endDate]);
+  const handleRefresh = useFocusedUsageRefresh(loadAnalytics);
 
   useEffect(() => {
     setSelectedHour(null);
@@ -299,12 +217,6 @@ function NightTimeAnalyticsScreen({
       item => item.durationMs,
     ) ?? []),
   );
-
-  const handleRefresh = () => {
-    setRefreshing(true);
-
-    setRefreshKey(value => value + 1);
-  };
 
   return (
     <View

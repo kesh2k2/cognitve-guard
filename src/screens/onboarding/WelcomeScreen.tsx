@@ -11,6 +11,7 @@ import {
 
 import colors from '../../theme/colors';
 import typography from '../../theme/typography';
+import {CognitiveGuardMark} from '../../components/branding/CognitiveGuardMark';
 
 type WelcomeScreenProps = {
   navigation: {
@@ -60,11 +61,7 @@ function WelcomeScreen({navigation}: WelcomeScreenProps) {
               transform: [{translateY: slideAnim}],
             },
           ]}>
-          <View style={styles.logoOuter}>
-            <View style={styles.logoInner}>
-              <Text style={styles.logoText}>C</Text>
-            </View>
-          </View>
+          <CognitiveGuardMark />
 
           <Text style={styles.appName}>CognitiveGuard</Text>
 
@@ -166,30 +163,6 @@ const styles = StyleSheet.create({
 
   brandContainer: {
     alignItems: 'center',
-  },
-
-  logoOuter: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
-    backgroundColor: colors.primaryLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
-  logoInner: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
-  logoText: {
-    color: colors.textWhite,
-    fontSize: 25,
-    fontWeight: typography.fontWeight.bold,
   },
 
   appName: {

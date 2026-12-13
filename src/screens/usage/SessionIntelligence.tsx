@@ -1,6 +1,7 @@
-import React, {useEffect, useState} from 'react';
-import {ActivityIndicator, AppState, Pressable, StyleSheet, Text, View} from 'react-native';
-import {useIsFocused} from '@react-navigation/native';
+import React, {useCallback, useEffect, useRef, useState} from 'react';
+import {ActivityIndicator, Pressable, StyleSheet, Text, View} from 'react-native';
+import {useFocusedUsageRefresh} from '../../hooks/useFocusedUsageRefresh';
+import type {UsageRefreshMode} from '../../hooks/useFocusedUsageRefresh';
 import Svg, {Circle} from 'react-native-svg';
 import {getAppSessionAnalytics} from '../../services/usage/sessionAnalyticsService';
 import type {SessionAnalytics} from '../../services/usage/sessionAnalyticsService';
@@ -31,47 +32,34 @@ export default function SessionIntelligence({
   refreshKey,
   onRefreshComplete,
 }: Props) {
-  const focused = useIsFocused();
   const key = JSON.stringify([packageName,startDate,endDate]);
-  const [retry,setRetry] = useState(0);
+  const previousRefreshKey = useRef(refreshKey);
   const [result,setResult] = useState<{key:string;data:SessionAnalytics;updated:number}|null>(null);
   const [error,setError] = useState<string|null>(null);
   const [selected,setSelected] = useState<number|null>(null);
   const [day,setDay] = useState<string|null>(null);
   const [limit,setLimit] = useState(5);
   useEffect(()=>{setSelected(null);setDay(null);setLimit(5);},[key]);
-  useEffect(()=>{
-    if (!focused) return;
-    let alive=true, running=false;
-    const load=async()=>{
-      if (!alive || running || AppState.currentState !== 'active') return;
-      running=true;
-      try {
-        const data=await getAppSessionAnalytics(packageName,startDate,endDate);
-        if(alive){setResult({key,data,updated:Date.now()});setError(null);}
-      } catch {if(alive)setError(key);}
-      finally {
-        running = false;
-
-        if (alive) {
-          onRefreshComplete?.();
-        }
+  const load = useCallback(async (_mode: UsageRefreshMode, isCurrent: () => boolean) => {
+    try {
+      const data = await getAppSessionAnalytics(packageName, startDate, endDate);
+      if (isCurrent()) {
+        setResult({key, data, updated: data.snapshotAtMs ?? Date.now()});
+        setError(null);
       }
-    };
-    void load();
-    const timer=setInterval(()=>{void load();},5000);
-    const sub=AppState.addEventListener('change',state=>{if(state==='active')void load();});
-    return ()=>{alive=false;clearInterval(timer);sub.remove();};
-  }, [
-    focused,
-    key,
-    packageName,
-    startDate,
-    endDate,
-    refreshKey,
-    retry,
-    onRefreshComplete,
-  ]);
+    } catch {
+      if (isCurrent()) setError(key);
+    } finally {
+      if (isCurrent()) onRefreshComplete?.();
+    }
+  }, [key, packageName, startDate, endDate, onRefreshComplete]);
+  const refresh = useFocusedUsageRefresh(load);
+  useEffect(() => {
+    if (refreshKey !== previousRefreshKey.current) {
+      previousRefreshKey.current = refreshKey;
+      refresh();
+    }
+  }, [refreshKey, refresh]);
   const current=result?.key===key?result:null;
   const a=current?.data;
   const buckets=a?[a.distribution.short,a.distribution.medium,a.distribution.extended,a.distribution.long]:[];
@@ -85,8 +73,8 @@ export default function SessionIntelligence({
     <Text style={s.title}>Your Usage Habits</Text>
     <Text style={s.muted}>{startDate} — {endDate}</Text>
     <View style={s.note}><Text style={s.heading}>What is a session?</Text><Text style={s.muted}>A session is a recorded period of using an app. Leaving the app or locking your phone can end a session. Only completed visits are counted here.</Text></View>
-    {current && <Text style={s.muted}>Last checked: {time(current.updated)} · Refreshes automatically while open</Text>}
-    {error===key && <View style={s.note}><Text style={s.muted}>Could not refresh. {a?'Showing last available results.':'Check Usage Access.'}</Text><Pressable onPress={()=>setRetry(n=>n+1)}><Text style={s.action}>Try again</Text></Pressable></View>}
+    {current && <Text style={s.muted}>Snapshot time: {time(current.updated)} · Refreshes automatically while open</Text>}
+    {error===key && <View style={s.note}><Text style={s.muted}>Could not refresh. {a?'Showing last available results.':'Check Usage Access.'}</Text><Pressable onPress={refresh}><Text style={s.action}>Try again</Text></Pressable></View>}
     {!a ? error!==key && <ActivityIndicator color={green}/> : !a.hasRecordedSessions ? <Text style={s.muted}>No completed visits recorded for this period. Records may be missing.</Text> : <>
       <View style={s.metrics}>{[
         ['Recorded visits',String(a.sessionCount),'Periods of app use'],['Average visit',duration(a.averageSessionDurationMs),'Time per visit'],['Longest visit',duration(a.longestSessionDurationMs),'Longest recorded period'],['Total recorded time',duration(a.totalDurationMs),'Completed visits combined'],
@@ -106,7 +94,7 @@ export default function SessionIntelligence({
       {visits.slice(0,limit).map(r=><View key={`${r.startTimestamp}-${r.endTimestamp}`} style={s.visit}><View style={{flex:1,gap:3}}><Text style={s.heading}>{new Date(r.startTimestamp).toLocaleDateString()}</Text><Text style={s.muted}>{time(r.startTimestamp)} – {time(r.endTimestamp)}</Text></View><Text style={s.heading}>{duration(r.durationMs)}</Text></View>)}
       {visits.length===0&&<Text style={s.muted}>No recorded visits for this day.</Text>}
       {visits.length>limit&&<Pressable onPress={()=>setLimit(n=>n+10)}><Text style={s.action}>Show more visits</Text></Pressable>}
-      <Text style={s.muted}>Today is incomplete. These records describe app use, not attention, addiction or cognitive health.</Text>
+      <Text style={s.muted}>Today includes completed visits so far. These records describe app use, not attention, addiction or cognitive health.</Text>
     </>}
   </View>;
 }

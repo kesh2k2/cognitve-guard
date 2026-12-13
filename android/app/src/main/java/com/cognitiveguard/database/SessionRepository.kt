@@ -3,8 +3,12 @@ package com.cognitiveguard.database
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import com.cognitiveguard.UsageTimeRange
+import com.cognitiveguard.mergeUsageRanges
+import com.cognitiveguard.verifiedUsageRanges
 import java.text.SimpleDateFormat
 import java.util.Locale
+import java.util.TimeZone
 
 /**
  * Represents a completed application foreground session.
@@ -15,7 +19,8 @@ data class AppUsageSession(
     val packageName: String,
     val startTimestamp: Long,
     val endTimestamp: Long,
-    val usageDate: String
+    val usageDate: String,
+    val source: String? = null
 ) {
     val durationMs: Long
         get() = endTimestamp - startTimestamp
@@ -45,6 +50,7 @@ class SessionRepository(context: Context) {
             SimpleDateFormat("yyyy-MM-dd", Locale.US)
 
         formatter.isLenient = false
+        formatter.timeZone = TimeZone.getTimeZone("UTC")
 
         val parsed = formatter.parse(date)
 
@@ -105,136 +111,88 @@ class SessionRepository(context: Context) {
             "Session duration must be positive."
         }
 
-        validateDate(session.usageDate)
     }
 
     /**
-     * Check whether a session already exists
-     * or overlaps another session of the same app.
-     *
-     * Adjacent sessions are allowed.
+     * Insert completed sessions transactionally. Keep legacy records, skip exact
+     * duplicates, and return candidates that conflict with any saved interval.
      */
-    private fun hasOverlappingSession(
-        db: SQLiteDatabase,
-        session: AppUsageSession
-    ): Boolean {
+    internal fun saveSessions(
+        sessions: List<AppUsageSession>,
+        observed: List<UsageTimeRange>,
+        verifyAccess: () -> Unit
+    ): List<AppUsageSession> {
+        if (sessions.isEmpty() && observed.isEmpty()) return emptyList()
 
-        db.rawQuery(
-            """
-            SELECT 1
-            FROM $table
-            WHERE package_name = ?
-                AND start_timestamp < ?
-                AND end_timestamp > ?
-            LIMIT 1
-            """.trimIndent(),
-            arrayOf(
-                session.packageName,
-                session.endTimestamp.toString(),
-                session.startTimestamp.toString()
-            )
-        ).use { cursor ->
-
-            return cursor.moveToFirst()
-        }
-    }
-
-    /**
-     * Save completed sessions in one transaction.
-     *
-     * Exact duplicates and overlapping sessions
-     * of the same application are skipped.
-     *
-     * Returns the number of newly inserted sessions.
-     */
-    fun saveSessions(
-        sessions: List<AppUsageSession>
-    ): Int {
-
-        if (sessions.isEmpty()) return 0
-
-        sessions.forEach {
-            validateSession(it)
-        }
-
+        val sorted = sessions.distinct().sortedBy { it.startTimestamp }
+        val start = minOf(sorted.firstOrNull()?.startTimestamp ?: Long.MAX_VALUE,
+            observed.firstOrNull()?.start ?: Long.MAX_VALUE)
+        val end = maxOf(sorted.maxOfOrNull { it.endTimestamp } ?: 0L, observed.lastOrNull()?.end ?: 0L)
+        sorted.forEach(::validateSession)
+        sorted.map { it.usageDate }.distinct().forEach(::validateDate)
         val db = database.writableDatabase
-
-        var insertedCount = 0
-
         db.beginTransaction()
-
-        try {
-
-            val createdAt =
-                System.currentTimeMillis()
-
-            val sortedSessions =
-                sessions.sortedBy {
-                    it.startTimestamp
+        return try {
+            verifyAccess()
+            val existing = querySessions(
+                "start_timestamp < ? AND end_timestamp > ?",
+                arrayOf(end.toString(), start.toString()),
+                recent = true
+            )
+            val plan = planCompletedSessionInserts(sorted, existing)
+            verifyAccess()
+            val createdAt = System.currentTimeMillis()
+            for (session in plan.inserts) {
+                val values = ContentValues().apply {
+                    put("package_name", session.packageName)
+                    put("start_timestamp", session.startTimestamp)
+                    put("end_timestamp", session.endTimestamp)
+                    put("duration_ms", session.durationMs)
+                    put("usage_date", session.usageDate)
+                    put("created_at", createdAt)
                 }
-
-            for (session in sortedSessions) {
-
-                if (
-                    hasOverlappingSession(
-                        db,
-                        session
-                    )
-                ) {
-                    continue
-                }
-
-                val values =
-                    ContentValues().apply {
-
-                        put(
-                            "package_name",
-                            session.packageName
-                        )
-
-                        put(
-                            "start_timestamp",
-                            session.startTimestamp
-                        )
-
-                        put(
-                            "end_timestamp",
-                            session.endTimestamp
-                        )
-
-                        put(
-                            "duration_ms",
-                            session.durationMs
-                        )
-
-                        put(
-                            "usage_date",
-                            session.usageDate
-                        )
-
-                        put(
-                            "created_at",
-                            createdAt
-                        )
-                    }
-
-                db.insertOrThrow(
-                    table,
-                    null,
-                    values
-                )
-
-                insertedCount++
+                db.insertOrThrow(table, null, values)
             }
-
+            saveObservedCoverage(db, verifiedUsageRanges(observed, sorted, existing, plan.conflicts))
+            verifyAccess()
             db.setTransactionSuccessful()
-
+            plan.conflicts
         } finally {
-
             db.endTransaction()
         }
+    }
 
-        return insertedCount
+    internal fun observedCoverage(start: Long, end: Long): List<UsageTimeRange> =
+        coverageRows(database.readableDatabase, start, end).mapNotNull { it.clip(start, end) }
+
+    private fun coverageRows(db: SQLiteDatabase, start: Long, end: Long): List<UsageTimeRange> {
+        val tableName = CognitiveGuardDatabase.TABLE_USAGE_COVERAGE
+        return db.query(tableName, arrayOf("start_ms", "end_ms"), "start_ms <= ? AND end_ms >= ?",
+            arrayOf(end.toString(), start.toString()), null, null, "start_ms ASC").use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(UsageTimeRange(cursor.getLong(0), cursor.getLong(1)))
+            }
+        }
+    }
+
+    private fun saveObservedCoverage(db: SQLiteDatabase, observed: List<UsageTimeRange>) {
+        if (observed.isEmpty()) return
+        val previous = coverageRows(db, observed.first().start, observed.last().end)
+        val merged = mergeUsageRanges(previous + observed)
+        if (previous == merged) return
+        val tableName = CognitiveGuardDatabase.TABLE_USAGE_COVERAGE
+        val oldRows = previous.toSet()
+        val newRows = merged.toSet()
+        for (row in oldRows - newRows) {
+            db.delete(tableName, "start_ms = ?", arrayOf(row.start.toString()))
+        }
+        for (row in newRows - oldRows) {
+            val values = ContentValues().apply {
+                put("start_ms", row.start)
+                put("end_ms", row.end)
+            }
+            db.insertOrThrow(tableName, null, values)
+        }
     }
 
     /**
@@ -242,7 +200,8 @@ class SessionRepository(context: Context) {
      */
     private fun querySessions(
         selection: String,
-        selectionArgs: Array<String>
+        selectionArgs: Array<String>,
+        recent: Boolean = false
     ): List<AppUsageSession> {
 
         val db = database.readableDatabase
@@ -251,7 +210,7 @@ class SessionRepository(context: Context) {
             mutableListOf<AppUsageSession>()
 
         db.query(
-            table,
+            if (recent) "$table INDEXED BY ${CognitiveGuardDatabase.INDEX_SESSION_END}" else table,
             arrayOf(
                 "package_name",
                 "start_timestamp",
@@ -315,6 +274,14 @@ class SessionRepository(context: Context) {
         }
 
         return sessions
+    }
+
+    internal fun getSessionsOverlapping(start: Long, end: Long, packageName: String?): List<AppUsageSession> {
+        val bounds = arrayOf(end.toString(), start.toString())
+        val range = "start_timestamp < ? AND end_timestamp > ?"
+        val recent = start >= System.currentTimeMillis() - 62 * 86_400_000L
+        return if (packageName == null) querySessions(range, bounds, recent)
+        else querySessions("package_name = ? AND $range", arrayOf(packageName, *bounds))
     }
 
     /**
@@ -499,4 +466,41 @@ class SessionRepository(context: Context) {
 
         database.close()
     }
+}
+internal data class CompletedSessionInsertPlan(
+    val inserts: List<AppUsageSession>,
+    val conflicts: List<AppUsageSession>
+)
+
+/** Both inputs are in ascending start order. Earlier saved intervals win on conflict. */
+internal fun planCompletedSessionInserts(
+    candidates: List<AppUsageSession>,
+    saved: List<AppUsageSession>
+): CompletedSessionInsertPlan {
+    val remaining = ArrayDeque(saved)
+    val inserts = mutableListOf<AppUsageSession>()
+    val conflicts = mutableListOf<AppUsageSession>()
+    // A prior candidate with the same identity is also an exact duplicate.
+    val seen = hashSetOf<Triple<String, Long, Long>>()
+    var lastInsertedEnd = 0L
+    for (session in candidates) {
+        if (!seen.add(Triple(session.packageName, session.startTimestamp, session.endTimestamp))) continue
+        while (remaining.firstOrNull()?.let { it.endTimestamp <= session.startTimestamp } == true) {
+            remaining.removeFirst()
+        }
+        val overlaps = remaining.asSequence()
+            .takeWhile { it.startTimestamp < session.endTimestamp }
+            .filter { it.endTimestamp > session.startTimestamp }
+            .toList()
+        if (session.startTimestamp < lastInsertedEnd || overlaps.any { row ->
+                row.packageName != session.packageName || row.startTimestamp != session.startTimestamp ||
+                    row.endTimestamp != session.endTimestamp
+            }) {
+            conflicts.add(session)
+        } else if (overlaps.isEmpty()) {
+            inserts.add(session)
+            lastInsertedEnd = session.endTimestamp
+        }
+    }
+    return CompletedSessionInsertPlan(inserts, conflicts)
 }

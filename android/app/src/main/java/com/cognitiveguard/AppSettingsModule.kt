@@ -6,13 +6,15 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import com.cognitiveguard.database.UsageHistoryControlRepository
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 
 class AppSettingsModule(context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
-    private val preferences = context.getSharedPreferences("cognitiveguard_app_settings", Context.MODE_PRIVATE)
+    private val preferences = appSettings(context)
+    private val onboardingSteps = setOf("Welcome", "HowItWorks", "PrivacyFirst", "PermissionIntro")
 
     override fun getName(): String = "AppSettingsModule"
 
@@ -22,9 +24,30 @@ class AppSettingsModule(context: ReactApplicationContext) : ReactContextBaseJava
     }
 
     @ReactMethod
+    fun getOnboardingStep(promise: Promise) {
+        promise.resolve(preferences.getString("onboarding_step", "Welcome"))
+    }
+
+    @ReactMethod
+    fun saveOnboardingStep(step: String) {
+        if (step in onboardingSteps && !preferences.getBoolean("onboarding_completed", false) &&
+            preferences.getString("onboarding_step", "Welcome") != step) {
+            preferences.edit().putString("onboarding_step", step).commit()
+        }
+    }
+
+    @ReactMethod
     fun completeOnboarding(promise: Promise) {
-        // Finish the write before navigation so completion survives a process restart.
-        promise.resolve(preferences.edit().putBoolean("onboarding_completed", true).commit())
+        try {
+            if (preferences.getBoolean("onboarding_completed", false)) {
+                promise.resolve(true)
+            } else {
+                val configured = UsageHistoryControlRepository(reactApplicationContext).use { it.get() != null }
+                promise.resolve(configured && preferences.edit().putBoolean("onboarding_completed", true).commit())
+            }
+        } catch (_: Exception) {
+            promise.reject("ONBOARDING_SAVE_ERROR", "Unable to save CognitiveGuard setup.")
+        }
     }
 
     @ReactMethod
@@ -50,3 +73,6 @@ class AppSettingsModule(context: ReactApplicationContext) : ReactContextBaseJava
         }
     }
 }
+
+internal fun appSettings(context: Context) =
+    context.getSharedPreferences("cognitiveguard_app_settings", Context.MODE_PRIVATE)

@@ -14,7 +14,7 @@ import typography from '../theme/typography';
 
 import UsageTestScreen from '../screens/usage/UsageTestScreen';
 
-import {MainTabParamList} from './types';
+import type {MainTabParamList} from './types';
 
 const Tab =
   createBottomTabNavigator<MainTabParamList>();

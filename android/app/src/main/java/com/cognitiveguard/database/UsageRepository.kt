@@ -27,7 +27,7 @@ class UsageRepository(context: Context) {
      * Each record represents the complete daily
      * usage snapshot, not an incremental duration.
      */
-    fun saveDailyUsage(records: List<DailyAppUsage>) {
+    fun saveDailyUsage(records: List<DailyAppUsage>, verifyAccess: () -> Unit) {
 
         if (records.isEmpty()) return
 
@@ -36,6 +36,7 @@ class UsageRepository(context: Context) {
         db.beginTransaction()
 
         try {
+            verifyAccess()
             val updatedAt = System.currentTimeMillis()
 
             for (record in records) {
@@ -71,6 +72,7 @@ class UsageRepository(context: Context) {
                 }
             }
 
+            verifyAccess()
             db.setTransactionSuccessful()
 
         } finally {

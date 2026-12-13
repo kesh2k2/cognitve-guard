@@ -16,7 +16,10 @@ class CognitiveGuardDatabase(
     companion object {
         const val DATABASE_NAME = "cognitiveguard.db"
 
-        const val DATABASE_VERSION = 2
+        const val DATABASE_VERSION = 5
+        const val TABLE_USAGE_HISTORY_CONTROL = "usage_history_control"
+        const val TABLE_USAGE_COVERAGE = "usage_observed_coverage"
+        const val INDEX_SESSION_END = "idx_session_end_time"
 
         const val TABLE_DAILY_APP_USAGE =
             "daily_app_usage"
@@ -33,6 +36,41 @@ class CognitiveGuardDatabase(
         createDailyUsageTable(db)
 
         createAppUsageSessionsTable(db)
+        createUsageHistoryControlTable(db)
+        createUsageCoverageTable(db)
+        createSessionEndIndex(db)
+    }
+
+    private fun createUsageHistoryControlTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_USAGE_HISTORY_CONTROL (
+                id INTEGER PRIMARY KEY CHECK(id = 1),
+                import_choice TEXT NOT NULL CHECK(import_choice IN ('existing', 'import', 'from-now')),
+                collection_start_ms INTEGER NOT NULL CHECK(collection_start_ms >= 0)
+            )
+            """.trimIndent()
+        )
+    }
+
+    private fun createUsageCoverageTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_USAGE_COVERAGE (
+                start_ms INTEGER PRIMARY KEY CHECK(start_ms >= 0),
+                end_ms INTEGER NOT NULL CHECK(end_ms > start_ms)
+            )
+            """.trimIndent()
+        )
+    }
+
+    private fun createSessionEndIndex(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE INDEX IF NOT EXISTS $INDEX_SESSION_END
+            ON $TABLE_APP_USAGE_SESSIONS (end_timestamp)
+            """.trimIndent()
+        )
     }
 
     /**
@@ -179,5 +217,8 @@ class CognitiveGuardDatabase(
 
             createAppUsageSessionsTable(db)
         }
+        if (oldVersion < 3 && newVersion >= 3) createUsageHistoryControlTable(db)
+        if (oldVersion < 4 && newVersion >= 4) createUsageCoverageTable(db)
+        if (oldVersion < 5 && newVersion >= 5) createSessionEndIndex(db)
     }
 }
