@@ -15,6 +15,8 @@ import Svg, {
   Path,
   Circle,
 } from 'react-native-svg';
+import MetricInfo from '../../../components/analytics/MetricInfo';
+import {metricLabels} from '../../../components/analytics/metricHelp';
 
 import {
   BEHAVIOUR_CONFIG,
@@ -24,6 +26,7 @@ import type {
   BehaviourIntelligenceResult,
   BehaviourComparison,
 } from '../../../services/behaviour/behaviourTypes';
+import {useThemedStyles, useUiTheme} from '../../../theme/ThemeProvider';
 
 /**
  * CognitiveGuard
@@ -76,35 +79,35 @@ const METRICS: readonly MetricDefinition[] = [
   },
   {
     id: 'averageDailySessions',
-    label: 'Daily sessions',
+    label: 'App visits per day',
     unit: 'count',
     description:
-      'Average recorded session segments per eligible calendar day.',
+      'Average recorded app visits per usable day.',
   },
   {
     id: 'averageFragmentationIndex',
-    label: 'Fragmentation',
+    label: metricLabels.short,
     unit: 'percentage',
     description:
-      'Average fragmentation index across days with sufficient eligible sessions.',
+      'Average share of brief visits on days with enough visit records.',
   },
   {
     id: 'averageDailyRapidReturns',
-    label: 'Rapid reopening',
+    label: metricLabels.reopens,
     unit: 'count',
     description:
       'Average detected rapid return events per eligible calendar day.',
   },
   {
     id: 'averageDailyAppSwitches',
-    label: 'App switching',
+    label: metricLabels.switching,
     unit: 'count',
     description:
       'Average detected application switches per eligible calendar day.',
   },
   {
     id: 'averageLongestContinuousUsageMs',
-    label: 'Continuous usage',
+    label: metricLabels.stretch,
     unit: 'duration',
     description:
       'Average daily longest active usage block.',
@@ -417,6 +420,8 @@ function ComparisonBar({
   unit: MetricUnit;
   historical: boolean;
 }) {
+  const s = useThemedStyles(sBase);
+  const ui = useUiTheme();
   const available =
     isValidNumber(value) &&
     (
@@ -464,9 +469,9 @@ function ComparisonBar({
               {
                 width,
                 backgroundColor:
-                  historical
+                  ui.paint(historical
                     ? COLORS.accent
-                    : COLORS.green,
+                    : COLORS.green, 'surface'),
               },
             ]}
           />
@@ -486,6 +491,8 @@ function ComparisonBar({
 function PersonalBaselineComparison({
   data,
 }: Props) {
+  const s = useThemedStyles(sBase);
+  const ui = useUiTheme();
   const [
     selectedMetric,
     setSelectedMetric,
@@ -617,7 +624,7 @@ function PersonalBaselineComparison({
 
   const unavailableReason =
     todayOnly
-      ? 'Today is an incomplete calendar day and is excluded from personal baseline comparisons.'
+      ? 'Choose Week or Month to compare earlier completed days with your usual usage.'
       : !baselineAvailable
         ? `At least ${CONFIG.minimumRecordedDays} reliable historical days are required.`
         : historicalValue === null
@@ -646,7 +653,7 @@ function PersonalBaselineComparison({
         <View style={s.headingContent}>
 
           <Text style={s.sectionTitle}>
-            Personal baseline
+            {metricLabels.usual}
           </Text>
 
           <Text style={s.sectionSubtitle}>
@@ -657,7 +664,7 @@ function PersonalBaselineComparison({
         </View>
 
         <View style={s.headingIcon}>
-          <BaselineIcon name="chart" />
+          <MetricInfo metric="usual" />
         </View>
 
       </View>
@@ -670,12 +677,12 @@ function PersonalBaselineComparison({
 
           <BaselineIcon
             name="calendar"
-            color="#B8DFCA"
+            color={ui.paint("#B8DFCA", 'graphic')}
             size={20}
           />
 
           <Text style={s.baselineLabel}>
-            Your historical baseline
+            Your earlier daily averages
           </Text>
 
         </View>
@@ -721,8 +728,8 @@ function PersonalBaselineComparison({
 
         <Text style={s.baselineStatus}>
           {baselineAvailable
-            ? 'Historical baseline available'
-            : 'Historical baseline not yet available'}
+            ? 'Earlier average available'
+            : 'More recorded days are needed'}
         </Text>
 
         <Text style={s.baselineDescription}>
@@ -928,14 +935,11 @@ function PersonalBaselineComparison({
         <View style={s.infoContent}>
 
           <Text style={s.infoTitle}>
-            Personal, not population-based
+            Compared with your earlier activity
           </Text>
 
           <Text style={s.infoText}>
-            Your selected measurements
-            are compared with your own
-            historical records, not
-            other users.
+            This comparison uses your own earlier records.
           </Text>
 
           <Text style={s.infoText}>
@@ -967,7 +971,7 @@ function PersonalBaselineComparison({
   );
 }
 
-const s = StyleSheet.create({
+const sBase = StyleSheet.create({
   container: {
     gap: 14,
   },

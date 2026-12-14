@@ -11,11 +11,15 @@ import { usePermissions } from '../../services/permissions/PermissionProvider';
 import { requestUsageAccess } from '../../services/permissions/permissionService';
 import colors from '../../theme/colors';
 import typography from '../../theme/typography';
+import {useThemedStyles, useUiTheme} from '../../theme/ThemeProvider';
 
 function UsageAccessGate({
   children,
   onGoBack,
-}: React.PropsWithChildren<{ onGoBack?: () => void }>) {
+  blocked = false,
+}: React.PropsWithChildren<{ onGoBack?: () => void; blocked?: boolean }>) {
+  const styles = useThemedStyles(stylesBase);
+  const ui = useUiTheme();
   const { usageAccess, usageHistoryRevision } = usePermissions();
   const insets = useSafeAreaInsets();
   const openingSettings = useRef(false);
@@ -32,7 +36,7 @@ function UsageAccessGate({
     }
   };
 
-  if (usageAccess === true) {
+  if (usageAccess === true && !blocked) {
     return <React.Fragment key={usageHistoryRevision}>{children}</React.Fragment>;
   }
 
@@ -51,7 +55,7 @@ function UsageAccessGate({
       )}
       {usageAccess === null ? (
         <ActivityIndicator
-          color={colors.primary}
+          color={ui.paint(colors.primary, 'graphic')}
           accessibilityLabel="Checking Usage Access"
         />
       ) : (
@@ -74,7 +78,7 @@ function UsageAccessGate({
   );
 }
 
-const styles = StyleSheet.create({
+const stylesBase = StyleSheet.create({
   container: { flex: 1, padding: 20, gap: 12 },
   title: {
     fontSize: typography.fontSize.lg,

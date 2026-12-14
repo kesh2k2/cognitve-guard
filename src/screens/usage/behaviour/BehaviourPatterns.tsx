@@ -29,6 +29,9 @@ import {
 import type {
   BehaviourIntelligenceResult,
 } from '../../../services/behaviour/behaviourTypes';
+import {metricLabels} from '../../../components/analytics/metricHelp';
+import type {BehaviourPattern} from '../../../navigation/types';
+import {useThemedStyles, useUiTheme} from '../../../theme/ThemeProvider';
 
 /**
  * CognitiveGuard
@@ -45,14 +48,10 @@ import type {
 
 type Props = {
   data: BehaviourIntelligenceResult;
+  featuredPattern?: BehaviourPattern;
 };
 
-type PatternId =
-  | 'fragmentation'
-  | 'reopening'
-  | 'checking'
-  | 'switching'
-  | 'continuous';
+type PatternId = BehaviourPattern;
 
 type PatternDefinition = Omit<
   BehaviourMetricCardProps,
@@ -231,6 +230,7 @@ const formatRecordedCount = (
  * Section heading icon.
  */
 function BehaviourIcon() {
+  const ui = useUiTheme();
   return (
     <Svg
       width={25}
@@ -239,7 +239,7 @@ function BehaviourIcon() {
 
       <Path
         d="M3 12h4l3-8 4 16 3-8h4"
-        stroke={COLORS.green}
+        stroke={ui.paint(COLORS.green, 'graphic')}
         strokeWidth={1.8}
         strokeLinecap="round"
         strokeLinejoin="round"
@@ -254,6 +254,7 @@ function BehaviourIcon() {
  * Information icon.
  */
 function InformationIcon() {
+  const ui = useUiTheme();
   return (
     <Svg
       width={19}
@@ -264,14 +265,14 @@ function InformationIcon() {
         cx={12}
         cy={12}
         r={9}
-        stroke={COLORS.green}
+        stroke={ui.paint(COLORS.green, 'graphic')}
         strokeWidth={1.6}
         fill="none"
       />
 
       <Path
         d="M12 11v5M12 7v.1"
-        stroke={COLORS.green}
+        stroke={ui.paint(COLORS.green, 'graphic')}
         strokeWidth={1.8}
         strokeLinecap="round"
         fill="none"
@@ -325,7 +326,7 @@ const createFragmentationPattern = (
   return {
     id: 'fragmentation',
 
-    title: 'Usage fragmentation',
+    title: metricLabels.short,
 
     subtitle:
       'Short-session behaviour',
@@ -347,8 +348,8 @@ const createFragmentationPattern = (
 
     description:
       available
-        ? `${formatPercentage(fragmentation.fragmentationIndex)} of eligible sessions lasted ${briefThreshold} or less.`
-        : `Fragmentation measures the proportion of eligible sessions lasting ${briefThreshold} or less.`,
+        ? `${formatPercentage(fragmentation.fragmentationIndex)} of eligible app visits lasted ${briefThreshold} or less.`
+        : `This is the share of eligible app visits lasting ${briefThreshold} or less.`,
 
     details: [
       createDetail(
@@ -420,7 +421,7 @@ const createFragmentationPattern = (
     ],
 
     explanation:
-      'Fragmentation describes the distribution of recorded application sessions. It does not directly measure attention span, concentration or cognitive ability.',
+      'Short visits show how long apps were open. They give no information about your attention or concentration.',
   };
 };
 
@@ -468,10 +469,10 @@ const createReopeningPattern = (
   return {
     id: 'reopening',
 
-    title: 'Rapid reopening',
+    title: metricLabels.reopens,
 
     subtitle:
-      'Application return behaviour',
+      'Returning to the same app',
 
     icon: 'reopening',
 
@@ -491,7 +492,7 @@ const createReopeningPattern = (
     description:
       available
         ? `${formatPercentage(rapidReopening.rapidReturnPercentage)} of eligible returns to the same application occurred within ${threshold}.`
-        : `Rapid reopening identifies returns to the same application within ${threshold}.`,
+        : `A quick reopen is a return to the same app within ${threshold}.`,
 
     details: [
       createDetail(
@@ -503,7 +504,7 @@ const createReopeningPattern = (
       ),
 
       createDetail(
-        'Rapid returns',
+        metricLabels.reopens,
         formatRecordedCount(
           rapidReopening.rapidReturnCount,
           hasEligibleReturns,
@@ -529,13 +530,13 @@ const createReopeningPattern = (
       ),
 
       createDetail(
-        'Rapid return threshold',
+        'Time window for a quick reopen',
         threshold,
       ),
     ],
 
     explanation:
-      'Rapid reopening describes how quickly an application is revisited. Other applications may be used between visits. The reason for returning is not measured.',
+      'You can use other apps between two visits to the same app. The measurement counts how soon you came back.',
   };
 };
 
@@ -587,7 +588,7 @@ const createCheckingPattern = (
   return {
     id: 'checking',
 
-    title: 'Repeated checking',
+    title: metricLabels.checking,
 
     subtitle:
       'Quick returns and brief visits',
@@ -774,7 +775,7 @@ const createSwitchingPattern = (
   return {
     id: 'switching',
 
-    title: 'Application switching',
+    title: metricLabels.switching,
 
     subtitle:
       'Transitions between applications',
@@ -847,7 +848,7 @@ const createContinuousPattern = (
   return {
     id: 'continuous',
 
-    title: 'Continuous usage',
+    title: 'Continuous Usage Patterns',
 
     subtitle:
       'Extended active usage blocks',
@@ -943,7 +944,9 @@ const createContinuousPattern = (
  */
 function BehaviourPatterns({
   data,
+  featuredPattern,
 }: Props) {
+  const s = useThemedStyles(sBase);
   /**
    * Only one metric card is
    * expanded at a time.
@@ -952,7 +955,7 @@ function BehaviourPatterns({
     expandedPattern,
     setExpandedPattern,
   ] = useState<PatternId | null>(
-    null,
+    featuredPattern ?? null,
   );
 
   const switchingPattern =
@@ -971,6 +974,8 @@ function BehaviourPatterns({
 
     createContinuousPattern(data),
   ];
+  const featured = patterns.find(pattern => pattern.id === featuredPattern);
+  const ordered = featured ? [featured, ...patterns.filter(pattern => pattern !== featured)] : patterns;
 
   /**
    * Preserve the selected card
@@ -1019,7 +1024,7 @@ function BehaviourPatterns({
 
       {/* Dynamic metric cards */}
 
-      {patterns.map(
+      {ordered.map(
         ({
           id,
           ...pattern
@@ -1098,7 +1103,7 @@ function BehaviourPatterns({
   );
 }
 
-const s = StyleSheet.create({
+const sBase = StyleSheet.create({
   container: {
     gap: 14,
   },

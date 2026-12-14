@@ -9,6 +9,7 @@ export type UsageRangeSnapshot = {
   startDate: string;
   endDate: string;
   localDate: string;
+  localDayStartMs?: number;
   timeZoneId: string;
   todayCoverage?: 'observed' | 'partial' | 'unavailable';
   snapshotAtMs: number;
@@ -40,6 +41,7 @@ async function readUsageRangeSnapshot(
   const data: UsageRangeSnapshot = await native.getUsageRangeSnapshot(startDate, endDate, includeDaily);
   if (!data || data.startDate !== startDate || data.endDate !== endDate ||
       typeof data.timeZoneId !== 'string' || typeof data.localDate !== 'string' ||
+      (data.localDayStartMs !== undefined && !isTime(data.localDayStartMs)) ||
       !isTime(data.snapshotAtMs) || !isTime(data.rangeStartMs) || !isTime(data.rangeEndMs) ||
       !isTime(data.collectionStartMs) || !isTime(data.comparisonThroughMs) ||
       data.comparisonThroughMs > data.snapshotAtMs || data.rangeStartMs > data.rangeEndMs ||
@@ -68,9 +70,12 @@ export function invalidateUsageSnapshots(): void {
   inFlight.clear();
 }
 
+export function getUsageClockKey(now = new Date()): string {
+  return `${formatLocalDate(now)}:${now.getTimezoneOffset()}:${Intl.DateTimeFormat().resolvedOptions().timeZone}`;
+}
+
 export function getUsageSnapshotGeneration(): number {
-  const now = new Date();
-  const context = `${formatLocalDate(now)}:${now.getTimezoneOffset()}:${Intl.DateTimeFormat().resolvedOptions().timeZone}`;
+  const context = getUsageClockKey();
   if (dateContext !== context) {
     dateContext = context;
     invalidateUsageSnapshots();

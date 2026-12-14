@@ -43,6 +43,7 @@ import HourlyUsageIntelligence from './HourlyUsageIntelligence';
 import InteractiveHourlyHeatmap from './InteractiveHourlyHeatmap';
 
 import colors from '../../theme/colors';
+import {useThemedStyles, useUiTheme} from '../../theme/ThemeProvider';
 
 type Props = NativeStackScreenProps<
   RootStackParamList,
@@ -56,6 +57,8 @@ function HourlyAnalyticsScreen({
   route,
   navigation,
 }: Props) {
+  const styles = useThemedStyles(stylesBase);
+  const ui = useUiTheme();
   const insets = useSafeAreaInsets();
 
   const {
@@ -65,6 +68,7 @@ function HourlyAnalyticsScreen({
     startDate,
     endDate,
     period,
+    showHeatmap,
   } = route.params;
 
   const [analytics, setAnalytics] =
@@ -147,7 +151,7 @@ function HourlyAnalyticsScreen({
         <View style={styles.headerContent}>
 
           <Text style={styles.headerTitle}>
-            Hourly Intelligence
+            Hourly Usage Patterns
           </Text>
 
           <Text style={styles.headerSubtitle}>
@@ -165,10 +169,12 @@ function HourlyAnalyticsScreen({
           <RefreshControl
             refreshing={refreshing}
             onRefresh={handleRefresh}
-            tintColor={GREEN}
-            colors={[GREEN]}
+            tintColor={ui.paint(GREEN, 'accent')}
+            colors={[ui.paint(GREEN, 'accent')]}
           />
         }>
+
+        {showHeatmap && analytics && <InteractiveHourlyHeatmap analytics={analytics} />}
 
         {/* Application profile */}
 
@@ -289,7 +295,7 @@ function HourlyAnalyticsScreen({
 
             <ActivityIndicator
               size="large"
-              color={GREEN}
+              color={ui.paint(GREEN, 'graphic')}
             />
 
             <Text style={styles.loadingTitle}>
@@ -342,7 +348,7 @@ function HourlyAnalyticsScreen({
 
         {/* Interactive hourly heatmap */}
 
-        {analytics && (
+        {!showHeatmap && analytics && (
           <InteractiveHourlyHeatmap analytics={analytics} />
         )}
 
@@ -380,7 +386,7 @@ function HourlyAnalyticsScreen({
           <View style={styles.nightContent}>
 
             <Text style={styles.nightTitle}>
-              Night-time Intelligence
+              Night-time Habits
             </Text>
 
             <Text style={styles.nightDescription}>
@@ -426,7 +432,7 @@ function HourlyAnalyticsScreen({
   );
 }
 
-const styles = StyleSheet.create({
+const stylesBase = StyleSheet.create({
 
   root: {
     flex: 1,

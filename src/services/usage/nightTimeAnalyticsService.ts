@@ -164,10 +164,8 @@ function generateNightInsight(
 
 export function calculateNightTimeAnalytics(
   analytics: SessionAnalytics,
+  hourly = calculateHourlyUsageAnalytics(analytics),
 ): NightTimeAnalytics {
-  const hourly =
-    calculateHourlyUsageAnalytics(analytics);
-
   const hours = NIGHT_HOURS.map(
     hour => hourly.hours[hour],
   );

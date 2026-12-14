@@ -19,8 +19,11 @@ import {
 } from 'react-native';
 
 import {useNavigation} from '@react-navigation/native';
+import type {BottomTabScreenProps} from '@react-navigation/bottom-tabs';
 import type {NativeStackNavigationProp} from '@react-navigation/native-stack';
-import type {RootStackParamList} from '../../navigation/types';
+import type {AppUsageFeature, MainTabParamList, RootStackParamList} from '../../navigation/types';
+import {appFeatureLabels, openAppUsage} from '../../navigation/usageDestinations';
+import {metricLabels} from '../../components/analytics/metricHelp';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Svg, {Path} from 'react-native-svg';
 import {CONTENT_INTELLIGENCE_VISIBLE} from '../../config/featureFlags';
@@ -44,6 +47,9 @@ import type {AnalyticsPeriod} from '../../services/usage/appAnalyticsService';
 import {compareUsagePeriods, comparisonDateRange, usageComparisonCaption} from '../../services/usage/usageComparisonService';
 import type {UsageComparison} from '../../services/usage/usageComparisonService';
 import {getUsageRangeSnapshot} from '../../services/usage/usageRangeService';
+import {useThemedStyles, useUiTheme} from '../../theme/ThemeProvider';
+import {MotionEntrance, useReducedMotion} from '../../components/motion';
+import {GradientFill} from '../dashboard/components/DashboardArt';
 
 function formatUsageTime(
   milliseconds: number,
@@ -128,7 +134,12 @@ function usageLoadError(status: UsageSnapshot['status']): string {
   return 'Failed to load application usage.';
 }
 
-function TodayUsageScreen() {
+function TodayUsageScreen({appFeature}: {appFeature?: AppUsageFeature}) {
+  const styles = useThemedStyles(stylesBase);
+  const ui = useUiTheme();
+  const reduceMotion = useReducedMotion();
+  const reduced = useRef(reduceMotion);
+  const activeAnimation = useRef<Animated.CompositeAnimation | null>(null);
   const [snapshot, setSnapshot] = useState<Extract<UsageSnapshot, {apps: AppUsage[]}> | null>(null);
 
   const [loading, setLoading] =
@@ -144,20 +155,30 @@ function TodayUsageScreen() {
   const knownIcons = useRef(new Map<string, string>());
 
   const fadeAnimation = useRef(
-    new Animated.Value(0),
+    new Animated.Value(1),
   ).current;
 
   const slideAnimation = useRef(
-    new Animated.Value(30),
-  ).current;
-
-  const progressAnimation = useRef(
     new Animated.Value(0),
   ).current;
 
+  const progressAnimation = useRef(
+    new Animated.Value(1),
+  ).current;
+  useEffect(() => {
+    reduced.current = reduceMotion;
+    if (reduceMotion) {
+      activeAnimation.current?.stop();
+      fadeAnimation.setValue(1);
+      slideAnimation.setValue(0);
+      progressAnimation.setValue(1);
+    }
+    return () => activeAnimation.current?.stop();
+  }, [fadeAnimation, progressAnimation, reduceMotion, slideAnimation]);
+
   const loadUsage = useCallback(
     async (mode: UsageRefreshMode, isCurrent: () => boolean) => {
-      const shouldAnimate = mode === 'manual' || !hasLoadedUsage.current;
+      const shouldAnimate = !hasLoadedUsage.current && !reduced.current;
       setRefreshing(mode === 'manual');
       if (!hasLoadedUsage.current) setLoading(true);
 
@@ -180,15 +201,15 @@ function TodayUsageScreen() {
 
         if (shouldAnimate) {
           fadeAnimation.setValue(0);
-          slideAnimation.setValue(30);
+          slideAnimation.setValue(6);
           progressAnimation.setValue(0);
 
-          Animated.parallel([
+          activeAnimation.current = Animated.parallel([
             Animated.timing(
               fadeAnimation,
               {
                 toValue: 1,
-                duration: 550,
+                duration: 240,
                 easing:
                   Easing.out(
                     Easing.cubic,
@@ -201,7 +222,7 @@ function TodayUsageScreen() {
               slideAnimation,
               {
                 toValue: 0,
-                duration: 550,
+                duration: 240,
                 easing:
                   Easing.out(
                     Easing.cubic,
@@ -214,7 +235,7 @@ function TodayUsageScreen() {
               progressAnimation,
               {
                 toValue: 1,
-                duration: 900,
+                duration: 250,
                 easing:
                   Easing.out(
                     Easing.cubic,
@@ -222,7 +243,8 @@ function TodayUsageScreen() {
                 useNativeDriver: false,
               },
             ),
-          ]).start();
+          ]);
+          activeAnimation.current.start();
         }
         hasLoadedUsage.current = true;
       } catch {
@@ -254,10 +276,10 @@ function TodayUsageScreen() {
   const includesEstimate = usage.some(app => (app.provisionalMs ?? 0) > 0);
   const totalCaption = snapshot?.source === 'legacy-live-estimate'
     ? 'App-attributed estimate from an older Android build'
-    : coverage === 'partial' ? 'Partial coverage' : 'of app activity today';
+    : coverage === 'partial' ? 'Partial tracking' : 'of app activity today';
   const estimateCaption = coverage === 'partial'
-    ? 'Partial coverage · includes an active estimate'
-    : 'Includes an active estimate';
+    ? `Partial tracking · ${metricLabels.live}`
+    : `${metricLabels.live} included`;
 
   const topApps = usage.slice(0, 5);
   const isExpanded = showAllApps && usage.length > 5;
@@ -287,7 +309,7 @@ function TodayUsageScreen() {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={handleRefresh}
-            tintColor={colors.primary}
+            tintColor={ui.paint(colors.primary, 'accent')}
           />
         }>
 
@@ -336,6 +358,7 @@ function TodayUsageScreen() {
           <Animated.View
             style={[
               styles.totalCard,
+              {backgroundColor: ui.heroEnd},
               {
                 opacity: fadeAnimation,
                 transform: [
@@ -347,16 +370,19 @@ function TodayUsageScreen() {
               },
             ]}>
 
+            <View pointerEvents="none" style={[StyleSheet.absoluteFill, {borderRadius: 24, overflow: 'hidden'}]}>
+              <GradientFill start={ui.heroStart} end={ui.heroEnd} />
+            </View>
             <View
               style={
                 styles.totalCardHeader
               }>
-              <View>
+              <View style={styles.summaryHeading}>
                 <Text
                   style={
                     styles.totalLabel
                   }>
-                  Total Screen Time
+                  {snapshot?.elapsedActiveMs === null ? 'Recorded App Time' : metricLabels.phone}
                 </Text>
 
                 <Text
@@ -441,17 +467,17 @@ function TodayUsageScreen() {
               style={
                 styles.totalFooter
               }>
-              <View>
+              <View style={[styles.summaryStat, {backgroundColor: ui.category('mint').surface}]}>
                 <Text
                   style={
-                    styles.footerValue
+                    [styles.footerValue, {color: ui.category('mint').ink}]
                   }>
                   {usage.length}
                 </Text>
 
                 <Text
                   style={
-                    styles.footerLabel
+                    [styles.footerLabel, {color: ui.category('mint').ink}]
                   }>
                   tracked apps
                 </Text>
@@ -463,10 +489,10 @@ function TodayUsageScreen() {
                 }
               />
 
-              <View>
+              <View style={[styles.summaryStat, {backgroundColor: ui.category('blue').surface}]}>
                 <Text
                   style={
-                    styles.footerValue
+                    [styles.footerValue, {color: ui.category('blue').ink}]
                   }>
                   {formatUsageTime(
                     highestUsage,
@@ -475,7 +501,7 @@ function TodayUsageScreen() {
 
                 <Text
                   style={
-                    styles.footerLabel
+                    [styles.footerLabel, {color: ui.category('blue').ink}]
                   }>
                   highest usage
                 </Text>
@@ -487,10 +513,10 @@ function TodayUsageScreen() {
                 }
               />
 
-              <View>
+              <View style={[styles.summaryStat, {backgroundColor: ui.category('violet').surface}]}>
                 <Text
                   style={
-                    styles.footerValue
+                    [styles.footerValue, {color: ui.category('violet').ink}]
                   }>
                   {formatUsageTime(
                     averageUsage,
@@ -499,7 +525,7 @@ function TodayUsageScreen() {
 
                 <Text
                   style={
-                    styles.footerLabel
+                    [styles.footerLabel, {color: ui.category('violet').ink}]
                   }>
                   average app
                 </Text>
@@ -516,7 +542,7 @@ function TodayUsageScreen() {
             }>
             <ActivityIndicator
               size="large"
-              color={colors.primary}
+              color={ui.paint(colors.primary, 'graphic')}
             />
 
             <Text
@@ -601,7 +627,7 @@ function TodayUsageScreen() {
                 style={
                   styles.emptyTitle
                 }>
-                {coverage === 'observed' ? 'No usage recorded today' : 'Usage coverage is incomplete'}
+                {coverage === 'observed' ? 'No usage recorded today' : 'Tracking is incomplete'}
               </Text>
 
               <Text
@@ -696,6 +722,7 @@ function TodayUsageScreen() {
                   return (
                     <AnimatedAppRow
                       key={app.packageName}
+                      appFeature={appFeature}
                       app={app}
                       index={index}
                       percentage={
@@ -802,28 +829,37 @@ function AnimatedAppRow({
   app,
   index,
   percentage,
-  initialPeriod = 'today',
+  initialPeriod,
+  appFeature,
 }: {
   app: AppUsage;
   index: number;
   percentage: number;
   totalUsage: number;
   initialPeriod?: AnalyticsPeriod;
+  appFeature?: AppUsageFeature;
 }) {
+  const styles = useThemedStyles(stylesBase);
+  const reduceMotion = useReducedMotion();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
 
   const rowAnimation = useRef(
-    new Animated.Value(0),
+    new Animated.Value(1),
   ).current;
 
   const barAnimation = useRef(
-    new Animated.Value(0),
+    new Animated.Value(percentage),
   ).current;
 
   useEffect(() => {
+    if (reduceMotion) {
+      rowAnimation.setValue(1);
+      barAnimation.setValue(percentage);
+      return;
+    }
     const delay = Math.min(index, 4) * 90;
 
-    Animated.parallel([
+    const transition = Animated.parallel([
       Animated.timing(
         rowAnimation,
         {
@@ -851,12 +887,15 @@ function AnimatedAppRow({
           useNativeDriver: false,
         },
       ),
-    ]).start();
+    ]);
+    transition.start();
+    return () => transition.stop();
   }, [
     rowAnimation,
     barAnimation,
     index,
     percentage,
+    reduceMotion,
   ]);
 
   const translateY =
@@ -905,13 +944,13 @@ function AnimatedAppRow({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`View analytics for ${appName}`}
-        accessibilityHint="Opens detailed app usage analytics"
-        onPress={() => navigation.navigate('AppAnalytics', {
+        accessibilityHint={appFeature ? `Opens ${appFeatureLabels[appFeature]}` : 'Opens detailed app usage analytics'}
+        onPress={() => openAppUsage(navigation, {
           packageName: app.packageName,
           appName,
           appIcon: failedIconUri === iconUri ? undefined : iconUri,
           initialPeriod,
-        })}
+        }, appFeature)}
         style={({pressed}) => ({opacity: pressed ? 0.65 : 1})}>
       <View
         style={
@@ -976,7 +1015,7 @@ function AnimatedAppRow({
 
       {(app.provisionalMs ?? 0) > 0 && (
         <Text style={styles.appPackage}>
-          Completed {formatUsageTime(app.completedMs ?? 0)} ? active estimate {formatUsageTime(app.provisionalMs ?? 0)}
+          Completed {formatUsageTime(app.completedMs ?? 0)} · live estimate {formatUsageTime(app.provisionalMs ?? 0)}
         </Text>
       )}
 
@@ -998,7 +1037,10 @@ function AnimatedAppRow({
   );
 }
 
-const styles = StyleSheet.create({
+const stylesBase = StyleSheet.create({
+  summaryStat: {flex: 1, borderRadius: 10, padding: 6, minWidth: 0},
+  summaryHeading: {flex: 1, minWidth: 0},
+  periodContent: {flex: 1},
   container: {
     flex: 1,
     backgroundColor:
@@ -1602,7 +1644,10 @@ const styles = StyleSheet.create({
 
 type HistoryPeriod = 'Week' | 'Month';
 
-function HistoryView({period}: {period: HistoryPeriod}) {
+function HistoryView({period, appFeature}: {period: HistoryPeriod; appFeature?: AppUsageFeature}) {
+  const styles = useThemedStyles(stylesBase);
+  const historyStyles = useThemedStyles(historyStylesBase);
+  const ui = useUiTheme();
   const [records, setRecords] = useState<HistoricalAppUsage[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -1676,12 +1721,12 @@ function HistoryView({period}: {period: HistoryPeriod}) {
   const periodTotal = records.reduce((sum, r) => sum + r.totalTimeInForeground, 0);
   return (
     <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}
-      refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={colors.primary} />}>
+      refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={ui.paint(colors.primary, 'accent')} />}>
       <Text style={styles.eyebrow}>DIGITAL WELLBEING</Text>
       <Text style={styles.title}>Usage History</Text>
       <Text style={styles.subtitle}>{range.startDate} – {range.endDate}</Text>
       {error !== '' && <View style={historyStyles.card}><Text style={styles.errorText}>{error}</Text><Pressable onPress={load}><Text style={historyStyles.link}>Retry</Text></Pressable></View>}
-      {loading && records.length === 0 && <ActivityIndicator color={colors.primary} size="large" />}
+      {loading && records.length === 0 && <ActivityIndicator color={ui.paint(colors.primary, 'graphic')} size="large" />}
       {!loading && !error && records.length === 0 && <View style={historyStyles.card}><Text style={styles.emptyTitle}>No saved records</Text><Text style={styles.subtitle}>Missing history does not mean zero usage.</Text></View>}
       {records.length > 0 && <>
         <View style={historyStyles.card}>
@@ -1691,8 +1736,8 @@ function HistoryView({period}: {period: HistoryPeriod}) {
           <Text style={styles.subtitle}>Average per recorded day: {formatUsageTime(periodTotal / totals.size)}</Text>
           <Text style={styles.subtitle}>{usageComparisonCaption(comparison)}</Text>
           <Text style={styles.subtitle}>{records.some(row => row.source === 'legacy-aggregate')
-            ? 'Includes older app totals where no completed sessions are available.'
-            : 'Completed app usage. Coverage may be incomplete.'}</Text>
+            ? 'Includes older totals for days without completed visit details.'
+            : 'Completed app use. Tracking may be incomplete.'}</Text>
         </View>
         <View style={historyStyles.card}>
           <Text style={styles.sectionTitle}>Daily usage</Text>
@@ -1717,7 +1762,7 @@ function HistoryView({period}: {period: HistoryPeriod}) {
           <Text style={styles.sectionTitle}>{activeDate ?? 'Most used apps'}</Text>
           {activeDate && <Pressable onPress={() => {setSelectedDate(null); setExpanded(false);}}><Text style={historyStyles.link}>Show entire period</Text></Pressable>}
           <Text style={styles.subtitle}>{sorted.length ? `${formatUsageTime(total)} • ${sorted.length} apps` : 'No saved records for this date'}</Text>
-          {(expanded ? sorted : sorted.slice(0,5)).map((app,index) => <AnimatedAppRow key={app.packageName} app={app} index={index} percentage={sorted[0].totalTimeInForeground > 0 ? app.totalTimeInForeground / sorted[0].totalTimeInForeground : 0} totalUsage={total} initialPeriod={period === 'Week' ? 'week' : 'month'} />)}
+          {(expanded ? sorted : sorted.slice(0,5)).map((app,index) => <AnimatedAppRow key={app.packageName} app={app} appFeature={appFeature} index={index} percentage={sorted[0].totalTimeInForeground > 0 ? app.totalTimeInForeground / sorted[0].totalTimeInForeground : 0} totalUsage={total} initialPeriod={period === 'Week' ? 'week' : 'month'} />)}
           {sorted.length > 5 && <Pressable onPress={() => setExpanded(v => !v)}><Text style={historyStyles.link}>{expanded ? 'Show Less' : `View All Apps (${sorted.length})`}</Text></Pressable>}
         </View>
       </>}
@@ -1726,7 +1771,12 @@ function HistoryView({period}: {period: HistoryPeriod}) {
   );
 }
 
-function UsageTestScreen() {
+function UsageTestScreen({route, navigation: tabs}: BottomTabScreenProps<MainTabParamList, 'Usage'>) {
+  const styles = useThemedStyles(stylesBase);
+  const historyStyles = useThemedStyles(historyStylesBase);
+  const behaviourEntryStyles = useThemedStyles(behaviourEntryStylesBase);
+  const contentEntryStyles = useThemedStyles(contentEntryStylesBase);
+  const ui = useUiTheme();
   const insets = useSafeAreaInsets();
 
   const navigation =
@@ -1734,8 +1784,8 @@ function UsageTestScreen() {
       NativeStackNavigationProp<RootStackParamList>
     >();
 
-  const [period, setPeriod] =
-    useState<'Today' | HistoryPeriod>('Today');
+  const period = route.params?.period ?? 'Today';
+  const appFeature = route.params?.appFeature;
 
   const openBehaviourIntelligence = () => {
     navigation.navigate(
@@ -1771,7 +1821,7 @@ function UsageTestScreen() {
               accessibilityState={{
                 selected: period === item,
               }}
-              onPress={() => setPeriod(item)}
+              onPress={() => tabs.setParams({period: item})}
               style={[
                 historyStyles.tab,
                 period === item &&
@@ -1815,7 +1865,7 @@ function UsageTestScreen() {
 
             <Path
               d="M2 12h5l3-8 4 16 3-8h5"
-              stroke="#B8DFCA"
+              stroke={ui.paint("#B8DFCA", 'graphic')}
               strokeWidth={1.8}
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -1849,7 +1899,7 @@ function UsageTestScreen() {
 
           <Path
             d="M5 12h14M12 5l7 7-7 7"
-            stroke="#B8DFCA"
+            stroke={ui.paint("#B8DFCA", 'graphic')}
             strokeWidth={1.8}
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -1874,7 +1924,7 @@ function UsageTestScreen() {
             <Svg width={24} height={24} viewBox="0 0 24 24">
               <Path
                 d="M4 4h16v16H4z M10 8l6 4-6 4z"
-                stroke={colors.primary}
+                stroke={ui.paint(colors.primary, 'graphic')}
                 strokeWidth={1.8}
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -1892,7 +1942,7 @@ function UsageTestScreen() {
           <Svg width={20} height={20} viewBox="0 0 24 24">
             <Path
               d="M5 12h14M12 5l7 7-7 7"
-              stroke={colors.primary}
+              stroke={ui.paint(colors.primary, 'graphic')}
               strokeWidth={1.8}
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -1905,21 +1955,39 @@ function UsageTestScreen() {
       {/* Existing usage content */}
 
       <UsageAccessGate>
+        {appFeature && (
+          <View style={historyStyles.picker}>
+            <View style={historyStyles.pickerCopy}>
+              <Text accessibilityRole="header" style={styles.emptyTitle}>{appFeatureLabels[appFeature]}</Text>
+              <Text style={styles.subtitle}>Choose an app below. You can switch to Week or Month to find more apps.</Text>
+            </View>
+            <Pressable accessibilityRole="button" accessibilityLabel="Dismiss app selection"
+              style={historyStyles.pickerDismiss} onPress={() => tabs.setParams({appFeature: undefined})}>
+              <Text style={historyStyles.link}>Done</Text>
+            </Pressable>
+          </View>
+        )}
+        <MotionEntrance revision={period} animateInitial={false} style={styles.periodContent}>
         {period === 'Today' ? (
-          <TodayUsageScreen />
+          <TodayUsageScreen appFeature={appFeature} />
         ) : (
           <HistoryView
             key={period}
             period={period}
+            appFeature={appFeature}
           />
         )}
+        </MotionEntrance>
       </UsageAccessGate>
 
     </View>
   );
 }
 
-const historyStyles = StyleSheet.create({
+const historyStylesBase = StyleSheet.create({
+  picker: {flexDirection: 'row', gap: 8, alignItems: 'center', backgroundColor: colors.primaryLight, borderRadius: 14, marginHorizontal: 16, marginBottom: 8, padding: 12},
+  pickerCopy: {flex: 1},
+  pickerDismiss: {minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center'},
   tabs: {flexDirection: 'row', marginHorizontal: 20, marginTop: 12, marginBottom: 4, padding: 4, borderRadius: 14, backgroundColor: '#E5F0E8'},
   tab: {flex: 1, paddingVertical: 10, alignItems: 'center', borderRadius: 10},
   activeTab: {backgroundColor: colors.primary},
@@ -1936,7 +2004,7 @@ const historyStyles = StyleSheet.create({
   bar: {backgroundColor: colors.primary, width: '100%', borderRadius: 5},
 });
 
-const behaviourEntryStyles = StyleSheet.create({
+const behaviourEntryStylesBase = StyleSheet.create({
   card: {
     marginHorizontal: 20,
     marginTop: 12,
@@ -1988,7 +2056,7 @@ const behaviourEntryStyles = StyleSheet.create({
   },
 });
 
-const contentEntryStyles = StyleSheet.create({
+const contentEntryStylesBase = StyleSheet.create({
   card: {
     marginHorizontal: 20,
     marginTop: 8,

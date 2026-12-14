@@ -33,6 +33,7 @@ import {
 } from '../../services/usage/hourlyAnalyticsService';
 
 import colors from '../../theme/colors';
+import {useThemedStyles, useUiTheme} from '../../theme/ThemeProvider';
 
 type Props = {
   day: TimelineDay;
@@ -112,6 +113,8 @@ function formatSessionEnd(
 export default function InteractiveSessionTimeline({
   day,
 }: Props) {
+  const s = useThemedStyles(sBase);
+  const ui = useUiTheme();
   const [selection, setSelection] =
     useState<Selection | null>(null);
 
@@ -314,7 +317,7 @@ export default function InteractiveSessionTimeline({
                   width={320}
                   height={30}
                   rx={5}
-                  fill="#E5EDE7"
+                  fill={ui.paint("#E5EDE7", 'graphic')}
                 />
 
                 {[80, 160, 240].map(x => (
@@ -324,7 +327,7 @@ export default function InteractiveSessionTimeline({
                     x2={x}
                     y1={8}
                     y2={38}
-                    stroke="#C7D8CD"
+                    stroke={ui.paint("#C7D8CD", 'graphic')}
                     strokeWidth={0.8}
                   />
                 ))}
@@ -856,7 +859,7 @@ export default function InteractiveSessionTimeline({
   );
 }
 
-const s = StyleSheet.create({
+const sBase = StyleSheet.create({
   container: {
     gap: 16,
   },

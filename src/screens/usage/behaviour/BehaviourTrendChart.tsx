@@ -13,6 +13,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import {metricLabels} from '../../../components/analytics/metricHelp';
 
 import Svg, {
   Path,
@@ -23,6 +24,7 @@ import type {
   BehaviourIntelligenceResult,
   DailyBehaviourMetrics,
 } from '../../../services/behaviour/behaviourTypes';
+import {useThemedStyles, useUiTheme} from '../../../theme/ThemeProvider';
 
 /**
  * CognitiveGuard
@@ -82,35 +84,35 @@ const METRICS: readonly MetricDefinition[] = [
   },
   {
     id: 'sessions',
-    label: 'Sessions',
+    label: metricLabels.visits,
     description:
       'Number of recorded session segments on each calendar day.',
     unit: 'count',
   },
   {
     id: 'fragmentation',
-    label: 'Fragmentation',
+    label: metricLabels.short,
     description:
       'Percentage of eligible daily sessions classified as brief.',
     unit: 'percentage',
   },
   {
     id: 'reopening',
-    label: 'Rapid reopening',
+    label: metricLabels.reopens,
     description:
       'Recorded rapid return events within each calendar day.',
     unit: 'count',
   },
   {
     id: 'switching',
-    label: 'App switching',
+    label: metricLabels.switching,
     description:
       'Recorded eligible switches between applications within each calendar day.',
     unit: 'count',
   },
   {
     id: 'continuous',
-    label: 'Continuous usage',
+    label: metricLabels.stretch,
     description:
       'Longest recorded active usage block within each calendar day.',
     unit: 'duration',
@@ -477,6 +479,8 @@ function TrendIcon({
 function BehaviourTrendChart({
   data,
 }: Props) {
+  const s = useThemedStyles(sBase);
+  const ui = useUiTheme();
   const [
     selectedMetric,
     setSelectedMetric,
@@ -808,7 +812,7 @@ function BehaviourTrendChart({
 
             <TrendIcon
               name="calendar"
-              color="#B8DFCA"
+              color={ui.paint("#B8DFCA", 'graphic')}
               size={17}
             />
 
@@ -1306,7 +1310,7 @@ function BehaviourTrendChart({
   );
 }
 
-const s = StyleSheet.create({
+const sBase = StyleSheet.create({
   container: {
     gap: 14,
   },

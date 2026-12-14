@@ -472,6 +472,24 @@ class UsageStatsModule(
     fun getTodayUsageSnapshot(promise: Promise) = readToday(promise, includeCoverage = true)
 
     @ReactMethod
+    fun getUsageAppMetadata(packages: ReadableArray, promise: Promise) =
+        readUsage(promise, "USAGE_METADATA_ERROR", "Failed to read local app metadata.") { request ->
+            Arguments.createArray().apply {
+                for (index in 0 until minOf(32, packages.size())) {
+                    if (packages.getType(index) != ReadableType.String) continue
+                    val packageName = packages.getString(index)?.takeIf { it.isNotBlank() } ?: continue
+                    request.recheck()
+                    val metadata = getAppMetadata(packageName, needIcon = true)
+                    pushMap(Arguments.createMap().apply {
+                        putString("packageName", packageName)
+                        putString("appName", metadata.name)
+                        putString("appIcon", metadata.icon)
+                    })
+                }
+            }
+        }
+
+    @ReactMethod
     fun getTodayUsageSnapshotWithKnownIcons(knownPackages: ReadableArray, promise: Promise) {
         val known = buildSet {
             for (index in 0 until minOf(128, knownPackages.size())) {
@@ -776,6 +794,7 @@ class UsageStatsModule(
             putString("startDate", startDate)
             putString("endDate", endDate)
             putString("localDate", read.calendar.date(read.today))
+            putDouble("localDayStartMs", read.today.toDouble())
             putString("timeZoneId", read.timeZoneId)
             putString("todayCoverage", read.coverage.value)
             putDouble("snapshotAtMs", read.now.toDouble())

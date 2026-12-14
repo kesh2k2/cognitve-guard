@@ -417,6 +417,7 @@ const createDailyDataset = (
  */
 const analyseDailyDataset = (
   dataset: BehaviourDataset,
+  isObservedTransition?: (startMs: number, endMs: number) => boolean,
 ): DailyAnalysis => {
   const fragmentation =
     calculateFragmentation(dataset);
@@ -425,7 +426,7 @@ const analyseDailyDataset = (
     calculateRapidReopening(dataset);
 
   const appSwitching =
-    calculateAppSwitching(dataset);
+    calculateAppSwitching(dataset, isObservedTransition);
 
   const continuousUsage =
     calculateContinuousUsage(dataset);
@@ -492,6 +493,7 @@ const analyseDailyDataset = (
  */
 const analyseDays = (
   dataset: BehaviourDataset,
+  isObservedTransition?: (startMs: number, endMs: number) => boolean,
 ): DailyAnalysis[] => {
   const results: DailyAnalysis[] =
     [];
@@ -512,6 +514,7 @@ const analyseDays = (
     results.push(
       analyseDailyDataset(
         dailyDataset,
+        isObservedTransition,
       ),
     );
 
@@ -534,8 +537,9 @@ const analyseDays = (
 export const calculateDailyBehaviourMetrics =
   (
     dataset: BehaviourDataset,
+    isObservedTransition?: (startMs: number, endMs: number) => boolean,
   ): DailyBehaviourMetrics[] => {
-    return analyseDays(dataset).map(
+    return analyseDays(dataset, isObservedTransition).map(
       day => day.metrics,
     );
   };
@@ -553,6 +557,8 @@ export const calculatePersonalBaseline =
     dataset: BehaviourDataset,
     referenceTimestamp: number =
       Date.now(),
+    isObservedDay?: (date: string) => boolean,
+    isObservedTransition?: (startMs: number, endMs: number) => boolean,
   ): PersonalBehaviourBaseline => {
     const minimumDays =
       BEHAVIOUR_CONFIG.baseline
@@ -563,7 +569,7 @@ export const calculatePersonalBaseline =
     );
 
     const dailyAnalyses =
-      analyseDays(dataset);
+      analyseDays(dataset, isObservedTransition);
 
     const recordedDays =
       dailyAnalyses.filter(
@@ -577,7 +583,8 @@ export const calculatePersonalBaseline =
         .filter(
           day =>
             day.hasReliableData &&
-            day.metrics.date < today,
+            day.metrics.date < today &&
+            (isObservedDay?.(day.metrics.date) ?? true),
         )
         .map(day => day.metrics);
 
@@ -841,17 +848,20 @@ export const calculateBehaviourComparisons =
     baseline: PersonalBehaviourBaseline,
     referenceTimestamp: number =
       Date.now(),
+    isObservedDay?: (date: string) => boolean,
+    isObservedTransition?: (startMs: number, endMs: number) => boolean,
   ): BehaviourComparison[] => {
     const today = formatLocalDate(
       new Date(referenceTimestamp),
     );
 
     const validCurrentDays =
-      analyseDays(currentDataset)
+      analyseDays(currentDataset, isObservedTransition)
         .filter(
           day =>
             day.hasReliableData &&
-            day.metrics.date < today,
+            day.metrics.date < today &&
+            (isObservedDay?.(day.metrics.date) ?? true),
         )
         .map(day => day.metrics);
 

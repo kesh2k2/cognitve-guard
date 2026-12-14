@@ -16,6 +16,7 @@ import {
 } from '../../services/usage/hourlyAnalyticsService';
 
 import colors from '../../theme/colors';
+import {useThemedStyles, useUiTheme} from '../../theme/ThemeProvider';
 
 type Props = {
   analytics: SessionAnalytics;
@@ -28,6 +29,8 @@ const nightGreen = '#52796F';
 export default function HourlyUsageIntelligence({
   analytics,
 }: Props) {
+  const s = useThemedStyles(sBase);
+  const ui = useUiTheme();
   const data = useMemo(
     () => calculateHourlyUsageAnalytics(analytics),
     [analytics],
@@ -53,21 +56,21 @@ export default function HourlyUsageIntelligence({
       range: '6 AM – 12 PM',
       start: 6,
       end: 12,
-      color: '#9BCDB0',
+      color: ui.paint("#9BCDB0", 'text'),
     },
     {
       label: 'Afternoon',
       range: '12 PM – 6 PM',
       start: 12,
       end: 18,
-      color: '#56A67A',
+      color: ui.paint("#56A67A", 'text'),
     },
     {
       label: 'Evening',
       range: '6 PM – 10 PM',
       start: 18,
       end: 22,
-      color: '#176B43',
+      color: ui.paint("#176B43", 'text'),
     },
     {
       label: 'Night',
@@ -226,13 +229,13 @@ export default function HourlyUsageIntelligence({
                               )
                             : 3,
 
-                        backgroundColor: isSelected
+                        backgroundColor: ui.paint(isSelected
                           ? green
                           : item.durationMs === 0
                             ? '#DCE4DF'
                             : item.isNightTime
                               ? nightGreen
-                              : lightGreen,
+                              : lightGreen, 'surface'),
                       },
                     ]}
                   />
@@ -376,7 +379,7 @@ export default function HourlyUsageIntelligence({
                     {
                       width:
                         `${group.percentage}%` as `${number}%`,
-                      backgroundColor: group.color,
+                      backgroundColor: ui.paint(group.color, 'surface'),
                     },
                   ]}
                 />
@@ -425,7 +428,7 @@ export default function HourlyUsageIntelligence({
   );
 }
 
-const s = StyleSheet.create({
+const sBase = StyleSheet.create({
   container: {
     gap: 14,
     paddingTop: 18,

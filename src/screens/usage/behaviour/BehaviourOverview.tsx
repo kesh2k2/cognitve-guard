@@ -6,6 +6,7 @@ import {
   Text,
   StyleSheet,
 } from 'react-native';
+import {metricLabels} from '../../../components/analytics/metricHelp';
 
 import Svg, {
   Path,
@@ -16,6 +17,7 @@ import Svg, {
 import type {
   BehaviourIntelligenceResult,
 } from '../../../services/behaviour/behaviourTypes';
+import {useThemedStyles, useUiTheme} from '../../../theme/ThemeProvider';
 
 /**
  * CognitiveGuard
@@ -298,6 +300,7 @@ function MetricCard({
   icon,
   description,
 }: MetricCardProps) {
+  const s = useThemedStyles(sBase);
   return (
     <View
       accessible
@@ -332,6 +335,8 @@ function MetricCard({
 function BehaviourOverview({
   data,
 }: Props) {
+  const s = useThemedStyles(sBase);
+  const ui = useUiTheme();
   const {
     query,
     summary,
@@ -439,7 +444,7 @@ function BehaviourOverview({
           <View style={s.heroIcon}>
             <OverviewIcon
               name="activity"
-              color="#B8DFCA"
+              color={ui.paint("#B8DFCA", 'graphic')}
               size={25}
             />
           </View>
@@ -456,7 +461,7 @@ function BehaviourOverview({
 
           <OverviewIcon
             name="calendar"
-            color="#B8DFCA"
+            color={ui.paint("#B8DFCA", 'graphic')}
             size={16}
           />
 
@@ -491,7 +496,7 @@ function BehaviourOverview({
             <Text style={s.heroMetricLabel}>
               {isOverall
                 ? 'Applications used'
-                : 'Average session'}
+                : metricLabels.average}
             </Text>
 
             <Text style={s.heroMetricValue}>
@@ -525,7 +530,7 @@ function BehaviourOverview({
 
           <OverviewIcon
             name="warning"
-            color="#8A5521"
+            color={ui.paint("#8A5521", 'graphic')}
             size={23}
           />
 
@@ -566,7 +571,7 @@ function BehaviourOverview({
       <View style={s.metricRow}>
 
         <MetricCard
-          title="Average session"
+          title={metricLabels.average}
           value={durationValue(
             summary.averageSessionDurationMs,
           )}
@@ -595,7 +600,7 @@ function BehaviourOverview({
         />
 
         <MetricCard
-          title="Sessions per day"
+          title="App visits per day"
           value={numberValue(
             summary.averageSessionsPerRecordedDay,
           )}
@@ -690,7 +695,7 @@ function BehaviourOverview({
   );
 }
 
-const s = StyleSheet.create({
+const sBase = StyleSheet.create({
   container: {
     gap: 14,
   },

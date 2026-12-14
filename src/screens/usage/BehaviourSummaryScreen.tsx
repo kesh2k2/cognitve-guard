@@ -24,6 +24,8 @@ import type {
   SummaryMetric,
 } from '../../services/behaviour/behaviourSummaryService';
 import colors from '../../theme/colors';
+import {metricLabels} from '../../components/analytics/metricHelp';
+import {useThemedStyles, useUiTheme} from '../../theme/ThemeProvider';
 
 const forest = '#173E35';
 const plum = '#30264E';
@@ -58,34 +60,39 @@ const paths = {
 function Icon({name, color, size = 22}: {
   name: keyof typeof paths; color: string; size?: number;
 }) {
+  const ui = useUiTheme();
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" accessible={false}>
-      <Path d={paths[name]} stroke={color} strokeWidth={1.8}
+      <Path d={paths[name]} stroke={ui.paint(color, 'graphic')} strokeWidth={1.8}
         strokeLinecap="round" strokeLinejoin="round" fill="none" />
     </Svg>
   );
 }
 
 export function BehaviourSummaryEntry({onPress}: {onPress: () => void}) {
+  const s = useThemedStyles(sBase);
+  const ui = useUiTheme();
   return (
     <Pressable accessibilityRole="button" accessibilityLabel="Get My Summary"
       accessibilityHint="Open a summary of your current behaviour analysis"
       onPress={onPress} style={({pressed}) => [s.entry, pressed && s.pressed]}>
-      <View style={s.entryMark}><Icon name="short" color="#CFEADB" /></View>
+      <View style={s.entryMark}><Icon name="short" color={ui.paint("#CFEADB", 'graphic')} /></View>
       <View style={s.flex}>
         <Text style={s.entryTitle}>Get My Summary</Text>
         <Text style={s.entryCopy}>See your habits and what you can try next.</Text>
       </View>
-      <Icon name="forward" color="#CFEADB" />
+      <Icon name="forward" color={ui.paint("#CFEADB", 'graphic')} />
     </Pressable>
   );
 }
 
 function IconTile({name}: {name: SummaryIcon}) {
+  const s = useThemedStyles(sBase);
+  const ui = useUiTheme();
   const tone = palette[name];
   return (
     <View style={[s.iconTile, {backgroundColor: tone.wash}]}>
-      <Icon name={name} color={tone.ink} size={20} />
+      <Icon name={name} color={ui.paint(tone.ink, 'graphic')} size={20} />
     </View>
   );
 }
@@ -93,6 +100,8 @@ function IconTile({name}: {name: SummaryIcon}) {
 function Disclosure({title, subtitle, icon, children}: {
   title: string; subtitle?: string; icon?: SummaryIcon; children: React.ReactNode;
 }) {
+  const s = useThemedStyles(sBase);
+  const ui = useUiTheme();
   const [open, setOpen] = useState(false);
   return (
     <View style={s.disclosure}>
@@ -106,7 +115,7 @@ function Disclosure({title, subtitle, icon, children}: {
           <Text style={s.cardTitle}>{title}</Text>
           {subtitle && <Text style={s.body}>{subtitle}</Text>}
         </View>
-        <Icon name={open ? 'up' : 'down'} size={18} color={muted} />
+        <Icon name={open ? 'up' : 'down'} size={18} color={ui.paint(muted, 'graphic')} />
       </Pressable>
       {open && <View style={s.detail}>{children}</View>}
     </View>
@@ -121,6 +130,7 @@ function dateLabel(date: string, full = false) {
 }
 
 function UsageChart({days, today}: {days: SummaryChartDay[]; today: string}) {
+  const s = useThemedStyles(sBase);
   const [selectedDate, setSelectedDate] = useState(days[days.length - 1]?.date);
   const [viewportWidth, setViewportWidth] = useState(0);
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -186,6 +196,8 @@ function UsageChart({days, today}: {days: SummaryChartDay[]; today: string}) {
 }
 
 function MetricCard({metric}: {metric: SummaryMetric}) {
+  const s = useThemedStyles(sBase);
+  const ui = useUiTheme();
   const [open, setOpen] = useState(false);
   const tone = metric.value === null ? {ink: muted, wash: '#F0F3F1'} : palette[metric.id];
   const value = metric.value === null ? 'Unavailable' : metric.unit === 'duration'
@@ -200,20 +212,26 @@ function MetricCard({metric}: {metric: SummaryMetric}) {
       <View style={s.metricHead}>
         {metric.unit === 'percent' && metric.value !== null ? (
           <Svg width={44} height={44} viewBox="0 0 44 44" accessible={false}>
-            <Circle cx={22} cy={22} r={18} stroke={tone.ink} strokeOpacity={0.16} strokeWidth={4} fill="none" />
+            <Circle cx={22} cy={22} r={18} stroke={ui.paint(tone.ink, 'graphic')} strokeOpacity={0.16} strokeWidth={4} fill="none" />
             {metric.value > 0 && (
-              <Circle cx={22} cy={22} r={18} stroke={tone.ink} strokeWidth={4} fill="none"
+              <Circle cx={22} cy={22} r={18} stroke={ui.paint(tone.ink, 'graphic')} strokeWidth={4} fill="none"
                 rotation={-90} origin="22,22" strokeDasharray={circumference}
                 strokeDashoffset={circumference * (1 - metric.value / 100)} />
             )}
           </Svg>
         ) : (
-          <View style={s.metricMark}><Icon name={metric.id} color={tone.ink} /></View>
+          <View style={s.metricMark}><Icon name={metric.id} color={ui.paint(tone.ink, 'graphic')} /></View>
         )}
-        <Icon name={open ? 'up' : 'down'} size={17} color={tone.ink} />
+        <Icon name={open ? 'up' : 'down'} size={17} color={ui.paint(tone.ink, 'graphic')} />
       </View>
-      <Text style={[s.metricValue, {color: tone.ink}]}>{value}</Text>
-      <Text style={s.cardTitle}>{metric.title}</Text>
+      <Text style={[s.metricValue, {color: ui.paint(tone.ink, 'text')}]}>{value}</Text>
+      <Text style={s.cardTitle}>{{
+        short: metricLabels.short,
+        returns: 'Share of quick app reopens',
+        checks: metricLabels.checking,
+        long: metricLabels.stretch,
+        switches: metricLabels.switching,
+      }[metric.id]}</Text>
       <Text style={s.body}>{metric.caption}</Text>
       {open && <Text style={s.metricDetail}>{metric.detail}</Text>}
     </Pressable>
@@ -223,6 +241,7 @@ function MetricCard({metric}: {metric: SummaryMetric}) {
 function ComparisonBar({title, value, max, current}: {
   title: string; value: number; max: number; current?: boolean;
 }) {
+  const s = useThemedStyles(sBase);
   const width: `${number}%` = `${value / max * 100}%`;
   return (
     <View style={s.comparisonRow}>
@@ -251,6 +270,8 @@ type Props = {
 export default function BehaviourSummaryScreen({
   analysis, startDate, endDate, today, period, appName, iconUri, onClose,
 }: Props) {
+  const s = useThemedStyles(sBase);
+  const ui = useUiTheme();
   const {data, error, loading, refreshing, refresh, retry} = analysis;
   const [failedIconUri, setFailedIconUri] = useState<string>();
   const summary = useMemo(() => data && createBehaviourSummary(data), [data]);
@@ -264,32 +285,32 @@ export default function BehaviourSummaryScreen({
     <Modal visible animationType="none" onRequestClose={onClose}
       statusBarTranslucent navigationBarTranslucent>
       <SafeAreaProvider style={s.safe}>
-        <StatusBar barStyle="dark-content" />
+        <StatusBar barStyle={ui.dark ? 'light-content' : 'dark-content'} />
         <SafeAreaView style={s.safe}>
           <View style={s.header}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Go back"
+            <Pressable accessibilityRole="button" accessibilityLabel="Close summary"
               onPress={onClose} style={({pressed}) => [s.headerButton, pressed && s.pressed]}>
-              <Icon name="back" color={forest} />
+              <Icon name="back" color={ui.paint(forest, 'graphic')} />
             </Pressable>
             <Text accessibilityRole="header" style={s.screenTitle}>Your Digital Story</Text>
             <Pressable accessibilityRole="button" accessibilityLabel="Refresh summary"
               accessibilityState={{disabled: loading || refreshing, busy: refreshing}}
               disabled={loading || refreshing} onPress={refresh}
               style={({pressed}) => [s.headerButton, pressed && s.pressed]}>
-              {refreshing ? <ActivityIndicator color={forest} /> : <Icon name="refresh" color={forest} />}
+              {refreshing ? <ActivityIndicator color={ui.paint(forest, 'graphic')} /> : <Icon name="refresh" color={ui.paint(forest, 'graphic')} />}
             </Pressable>
           </View>
           <View style={s.scope}>
             {iconUri && iconUri !== failedIconUri ? (
               <Image source={{uri: iconUri}} style={s.appIcon} onError={() => setFailedIconUri(iconUri)} />
-            ) : <Icon name="short" color={forest} size={19} />}
+            ) : <Icon name="short" color={ui.paint(forest, 'graphic')} size={19} />}
             <Text style={s.scopeName}>{appName ?? 'All recorded apps'}</Text>
             <Text style={s.period}>{period}</Text>
           </View>
           <Text style={s.dateRange}>{range}</Text>
 
           <ScrollView contentContainerStyle={s.content}
-            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} colors={[forest]} />}>
+            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} colors={[ui.paint(forest, 'accent')]} />}>
             {error && (
               <View style={s.notice}>
                 <Text accessibilityLiveRegion="polite" style={s.cardTitle}>
@@ -304,7 +325,7 @@ export default function BehaviourSummaryScreen({
             )}
             {!summary && loading && (
               <View style={s.notice}>
-                <ActivityIndicator color={forest} />
+                <ActivityIndicator color={ui.paint(forest, 'graphic')} />
                 <Text accessibilityLiveRegion="polite" style={s.body}>Preparing your summary…</Text>
               </View>
             )}
@@ -394,10 +415,10 @@ export default function BehaviourSummaryScreen({
             <Pressable accessibilityRole="button" onPress={onClose}
               style={({pressed}) => [s.detailsButton, pressed && s.pressed]}>
               <Text style={s.entryTitle}>Explore detailed analytics</Text>
-              <Icon name="forward" color={white} size={19} />
+              <Icon name="forward" color={ui.paint(white, 'graphic')} size={19} />
             </Pressable>
             <View style={s.privacy}>
-              <Icon name="shield" color={forest} size={18} />
+              <Icon name="shield" color={ui.paint(forest, 'graphic')} size={18} />
               <View style={s.flex}>
                 <Text style={s.cardTitle}>Private. Personal. Processed on your device.</Text>
                 <Text style={s.body}>This summary describes recorded activity and cannot diagnose medical or psychological conditions.</Text>
@@ -410,7 +431,7 @@ export default function BehaviourSummaryScreen({
   );
 }
 
-const s = StyleSheet.create({
+const sBase = StyleSheet.create({
   flex: {flex: 1},
   pressed: {opacity: 0.76},
   entry: {

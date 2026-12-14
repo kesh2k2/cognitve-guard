@@ -86,6 +86,7 @@ const createPairKey = (
  */
 export const calculateAppSwitching = (
   dataset: BehaviourDataset,
+  isObserved?: (startMs: number, endMs: number) => boolean,
 ): AppSwitchingMetrics | null => {
   /**
    * Prevent misleading switching
@@ -217,7 +218,8 @@ export const calculateAppSwitching = (
     if (
       gapMs < 0 ||
       gapMs >
-        config.maximumTransitionGapMs
+        config.maximumTransitionGapMs ||
+      (isObserved && !isObserved(previousSession.endTimestamp, currentSession.startTimestamp))
     ) {
       continue;
     }

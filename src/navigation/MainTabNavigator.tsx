@@ -1,293 +1,141 @@
 import React from 'react';
-import {
-  Text,
-  View,
-  StyleSheet,
-  Platform,
-} from 'react-native';
-
-import {createBottomTabNavigator} from '@react-navigation/bottom-tabs';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
-
-import colors from '../theme/colors';
-import typography from '../theme/typography';
-
+import { Platform, StyleSheet, Text, View } from 'react-native';
+import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import LineIcon from '../components/icons/LineIcon';
+import type { LineIconName } from '../components/icons/LineIcon';
+import DashboardScreen from '../screens/dashboard/DashboardScreen';
 import UsageTestScreen from '../screens/usage/UsageTestScreen';
+import { PrivacyScreen } from '../screens/settings/SettingsScreen';
+import {
+  ThemeAreaProvider,
+  useUiTheme,
+  useThemedStyles,
+} from '../theme/ThemeProvider';
+import { MotionEntrance } from '../components/motion';
+import theme from '../theme/theme';
+import type { MainTabParamList } from './types';
 
-import type {MainTabParamList} from './types';
+const Tab = createBottomTabNavigator<MainTabParamList>();
+const { colors, typography } = theme;
 
-const Tab =
-  createBottomTabNavigator<MainTabParamList>();
-
-function PlaceholderScreen({
-  title,
-}: {
-  title: string;
-}) {
+function PlaceholderScreen({ title }: { title: string }) {
+  const current = useThemedStyles(styles);
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>{title}</Text>
-
-      <Text style={styles.subtitle}>
-        CognitiveGuard
-      </Text>
+    <View style={current.container}>
+      <Text style={current.title}>{title}</Text>
+      <Text style={current.subtitle}>CognitiveGuard</Text>
     </View>
   );
 }
 
-/**
- * Simple icon component for the bottom navigation.
- * Uses native text symbols/shapes instead of emoji.
- */
-function TabIcon({
-  type,
+const RiskScreen = () => <PlaceholderScreen title="Cognitive Risk" />;
+const HabitsScreen = () => <PlaceholderScreen title="Habits" />;
+
+function tabIcon(name: LineIconName) {
+  return ({ color, focused }: { color: string; focused: boolean }) => (
+    <LineIcon
+      name={name}
+      size={24}
+      color={color}
+      filled={focused && name === 'home'}
+    />
+  );
+}
+
+const icons = {
+  Dashboard: tabIcon('home'),
+  Usage: tabIcon('chart'),
+  Risk: tabIcon('shield'),
+  Habits: tabIcon('calendar'),
+  Privacy: tabIcon('lock'),
+};
+
+function renderTabLabel({
   focused,
+  color,
+  children,
 }: {
-  type:
-    | 'home'
-    | 'usage'
-    | 'risk'
-    | 'habits'
-    | 'privacy';
   focused: boolean;
+  color: string;
+  children: string;
 }) {
-  const color = focused
-    ? colors.primary
-    : colors.textMuted;
-
-  if (type === 'home') {
-    return (
-      <View style={styles.iconContainer}>
-        <View
-          style={[
-            styles.homeRoof,
-            {borderBottomColor: color},
-          ]}
-        />
-
-        <View
-          style={[
-            styles.homeBody,
-            {
-              backgroundColor: color,
-            },
-          ]}>
-          <View style={styles.homeDoor} />
-        </View>
-      </View>
-    );
-  }
-
-  if (type === 'usage') {
-    return (
-      <View style={styles.chartIcon}>
-        <View
-          style={[
-            styles.chartBarSmall,
-            {backgroundColor: color},
-          ]}
-        />
-
-        <View
-          style={[
-            styles.chartBarMedium,
-            {backgroundColor: color},
-          ]}
-        />
-
-        <View
-          style={[
-            styles.chartBarLarge,
-            {backgroundColor: color},
-          ]}
-        />
-      </View>
-    );
-  }
-
-  if (type === 'risk') {
-    return (
-      <View
-        style={[
-          styles.shieldIcon,
-          {
-            borderColor: color,
-          },
-        ]}>
-        <View
-          style={[
-            styles.shieldCheck,
-            {
-              borderColor: color,
-            },
-          ]}
-        />
-      </View>
-    );
-  }
-
-  if (type === 'habits') {
-    return (
-      <View
-        style={[
-          styles.habitIcon,
-          {
-            borderColor: color,
-          },
-        ]}>
-        <View
-          style={[
-            styles.habitCheck,
-            {
-              borderColor: color,
-            },
-          ]}
-        />
-      </View>
-    );
-  }
-
   return (
-    <View
-      style={[
-        styles.lockIcon,
-        {
-          borderColor: color,
-        },
-      ]}>
-      <View
-        style={[
-          styles.lockTop,
-          {
-            borderColor: color,
-          },
-        ]}
-      />
-
-      <View
-        style={[
-          styles.lockKeyhole,
-          {
-            backgroundColor: color,
-          },
-        ]}
-      />
+    <View style={styles.tabLabelContainer}>
+      <Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.8}
+        maxFontSizeMultiplier={1.25}
+        style={[styles.tabLabel, { color }, focused && styles.selectedLabel]}
+      >
+        {children}
+      </Text>
+      <View style={styles.indicator}>
+        {focused && (
+          <MotionEntrance distance={2}>
+            <View style={[styles.indicator, { backgroundColor: color }]} />
+          </MotionEntrance>
+        )}
+      </View>
     </View>
   );
 }
 
-function MainTabNavigator() {
+function DashboardArea({ children }: React.PropsWithChildren) {
+  return <ThemeAreaProvider area="dashboard">{children}</ThemeAreaProvider>;
+}
+
+function UsageArea({ children }: React.PropsWithChildren) {
+  return <ThemeAreaProvider area="usage">{children}</ThemeAreaProvider>;
+}
+
+export default function MainTabNavigator() {
+  const ui = useUiTheme('shared');
+  const dashboard = useUiTheme('dashboard');
+  const usage = useUiTheme('usage');
   const insets = useSafeAreaInsets();
-
   const bottomInset =
-    Platform.OS === 'android'
-      ? Math.max(insets.bottom, 8)
-      : insets.bottom;
-
+    Platform.OS === 'android' ? Math.max(insets.bottom, 6) : insets.bottom;
   return (
     <Tab.Navigator
       initialRouteName="Dashboard"
-      screenOptions={({route}) => ({
+      screenOptions={({ route }) => ({
         headerShown: false,
-
-        tabBarActiveTintColor: colors.primary,
-
-        tabBarInactiveTintColor:
-          colors.textMuted,
-
+        tabBarAccessibilityLabel: route.name,
+        tabBarActiveTintColor:
+          route.name === 'Dashboard'
+            ? dashboard.tabActive
+            : route.name === 'Usage'
+            ? usage.tabActive
+            : ui.tabActive,
+        tabBarInactiveTintColor: ui.tabInactive,
+        tabBarHideOnKeyboard: true,
+        tabBarLabelPosition: 'below-icon',
+        tabBarLabelVisibilityMode: 'labeled',
+        tabBarLabel: renderTabLabel,
+        tabBarIcon: icons[route.name],
+        tabBarItemStyle: styles.tabItem,
         tabBarStyle: [
           styles.tabBar,
           {
             height: 62 + bottomInset,
-            paddingBottom: bottomInset + 4,
+            paddingBottom: bottomInset + 2,
+            backgroundColor: ui.tabBackground,
+            borderTopColor: ui.border,
           },
         ],
-
-        tabBarLabelStyle:
-          styles.tabBarLabel,
-
-        tabBarIconStyle:
-          styles.tabBarIcon,
-
-        tabBarHideOnKeyboard: true,
-
-        tabBarIcon: ({focused}) => {
-          let iconType:
-            | 'home'
-            | 'usage'
-            | 'risk'
-            | 'habits'
-            | 'privacy';
-
-          switch (route.name) {
-            case 'Dashboard':
-              iconType = 'home';
-              break;
-
-            case 'Usage':
-              iconType = 'usage';
-              break;
-
-            case 'Risk':
-              iconType = 'risk';
-              break;
-
-            case 'Habits':
-              iconType = 'habits';
-              break;
-
-            default:
-              iconType = 'privacy';
-          }
-
-          return (
-            <TabIcon
-              type={iconType}
-              focused={focused}
-            />
-          );
-        },
-      })}>
+      })}
+    >
       <Tab.Screen
         name="Dashboard"
-        children={() => (
-          <PlaceholderScreen
-            title="Dashboard"
-          />
-        )}
+        component={DashboardScreen}
+        layout={DashboardArea}
       />
-
-      <Tab.Screen
-        name="Usage"
-        component={UsageTestScreen}
-      />
-
-      <Tab.Screen
-        name="Risk"
-        children={() => (
-          <PlaceholderScreen
-            title="Cognitive Risk"
-          />
-        )}
-      />
-
-      <Tab.Screen
-        name="Habits"
-        children={() => (
-          <PlaceholderScreen
-            title="Habits"
-          />
-        )}
-      />
-
-      <Tab.Screen
-        name="Privacy"
-        children={() => (
-          <PlaceholderScreen
-            title="Privacy"
-          />
-        )}
-      />
+      <Tab.Screen name="Usage" component={UsageTestScreen} layout={UsageArea} />
+      <Tab.Screen name="Risk" component={RiskScreen} />
+      <Tab.Screen name="Habits" component={HabitsScreen} />
+      <Tab.Screen name="Privacy" component={PrivacyScreen} />
     </Tab.Navigator>
   );
 }
@@ -299,209 +147,39 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: colors.background,
   },
-
   title: {
     fontSize: typography.fontSize.xxl,
-    fontWeight:
-      typography.fontWeight.bold,
+    fontWeight: typography.fontWeight.bold,
     color: colors.textPrimary,
   },
-
   subtitle: {
     marginTop: 8,
     fontSize: typography.fontSize.md,
     color: colors.textSecondary,
   },
-
   tabBar: {
-    backgroundColor: colors.surface,
-
+    backgroundColor: '#FCFEFC',
     borderTopWidth: 1,
     borderTopColor: colors.border,
-
-    elevation: 8,
-
-    paddingTop: 6,
-
-    shadowOpacity: 0.08,
+    paddingTop: 4,
+    elevation: 4,
+    shadowOpacity: 0.07,
     shadowRadius: 8,
-    shadowOffset: {
-      width: 0,
-      height: -2,
-    },
+    shadowOffset: { width: 0, height: -2 },
   },
-
-  tabBarLabel: {
-    fontSize: typography.fontSize.xs,
-
-    fontWeight:
-      typography.fontWeight.medium,
-
-    marginTop: 1,
-  },
-
-  tabBarIcon: {
-    marginBottom: 0,
-  },
-
-  iconContainer: {
-    width: 24,
-    height: 24,
+  tabItem: { minWidth: 0 },
+  tabLabelContainer: {
     alignItems: 'center',
-    justifyContent: 'flex-end',
-  },
-
-  homeRoof: {
-    width: 0,
-    height: 0,
-
-    borderLeftWidth: 11,
-    borderRightWidth: 11,
-    borderBottomWidth: 10,
-
-    borderLeftColor: 'transparent',
-    borderRightColor: 'transparent',
-
-    marginBottom: -2,
-  },
-
-  homeBody: {
-    width: 17,
-    height: 13,
-
-    borderRadius: 2,
-
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-  },
-
-  homeDoor: {
-    width: 5,
-    height: 8,
-
-    borderTopLeftRadius: 2,
-    borderTopRightRadius: 2,
-
-    backgroundColor: colors.surface,
-  },
-
-  chartIcon: {
-    width: 24,
-    height: 24,
-
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'center',
-
+    alignSelf: 'stretch',
+    marginHorizontal: 1,
     gap: 3,
   },
-
-  chartBarSmall: {
-    width: 5,
-    height: 9,
-    borderRadius: 2,
+  tabLabel: {
+    textAlign: 'center',
+    alignSelf: 'stretch',
+    fontSize: 11,
+    fontWeight: typography.fontWeight.medium,
   },
-
-  chartBarMedium: {
-    width: 5,
-    height: 15,
-    borderRadius: 2,
-  },
-
-  chartBarLarge: {
-    width: 5,
-    height: 21,
-    borderRadius: 2,
-  },
-
-  shieldIcon: {
-    width: 20,
-    height: 23,
-
-    borderWidth: 2,
-
-    borderRadius: 7,
-
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
-  shieldCheck: {
-    width: 8,
-    height: 5,
-
-    borderLeftWidth: 2,
-    borderBottomWidth: 2,
-
-    transform: [
-      {
-        rotate: '-45deg',
-      },
-    ],
-  },
-
-  habitIcon: {
-    width: 21,
-    height: 21,
-
-    borderWidth: 2,
-
-    borderRadius: 6,
-
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
-  habitCheck: {
-    width: 8,
-    height: 5,
-
-    borderLeftWidth: 2,
-    borderBottomWidth: 2,
-
-    transform: [
-      {
-        rotate: '-45deg',
-      },
-    ],
-  },
-
-  lockIcon: {
-    width: 19,
-    height: 15,
-
-    borderWidth: 2,
-
-    borderRadius: 4,
-
-    marginTop: 7,
-
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
-  lockTop: {
-    position: 'absolute',
-
-    width: 11,
-    height: 10,
-
-    borderWidth: 2,
-
-    borderBottomWidth: 0,
-
-    borderTopLeftRadius: 7,
-    borderTopRightRadius: 7,
-
-    top: -9,
-  },
-
-  lockKeyhole: {
-    width: 4,
-    height: 6,
-
-    borderRadius: 2,
-  },
+  selectedLabel: { fontWeight: typography.fontWeight.bold },
+  indicator: { width: 20, height: 3, borderRadius: 2 },
 });
-
-export default MainTabNavigator;

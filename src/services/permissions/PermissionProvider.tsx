@@ -20,6 +20,7 @@ import {invalidateUsageSnapshots} from '../usage/usageRangeService';
 type PermissionContextValue = {
   permissions: PermissionStatus | null;
   usageAccess: boolean | null;
+  usageAccessRevision: number;
   usageHistoryRevision: number;
   refreshPermissions: (afterChange?: boolean) => Promise<void>;
 };
@@ -29,6 +30,7 @@ const PermissionContext = createContext<PermissionContextValue | null>(null);
 export function PermissionProvider({ children }: React.PropsWithChildren) {
   const [optional, setOptional] = useState<Omit<PermissionStatus, 'usageAccess'> | null>(null);
   const [usageAccess, setUsageAccess] = useState<boolean | null>(null);
+  const [usageAccessRevision, setUsageAccessRevision] = useState(0);
   const [usageHistoryRevision, setUsageHistoryRevision] = useState(0);
   const usageRead = useRef<Promise<void> | null>(null);
   const optionalRead = useRef<Promise<void> | null>(null);
@@ -79,6 +81,7 @@ export function PermissionProvider({ children }: React.PropsWithChildren) {
       invalidateUsageSnapshots();
       usageRead.current = null;
       setUsageAccess(null);
+      setUsageAccessRevision(revision => revision + 1);
     };
     const appStateSubscription = AppState.addEventListener('change', nextState => {
       if (nextState === appState) return;
@@ -114,10 +117,11 @@ export function PermissionProvider({ children }: React.PropsWithChildren) {
     () => ({
       permissions: optional === null ? null : {...optional, usageAccess: usageAccess === true},
       usageAccess,
+      usageAccessRevision,
       usageHistoryRevision,
       refreshPermissions,
     }),
-    [optional, usageAccess, usageHistoryRevision, refreshPermissions],
+    [optional, usageAccess, usageAccessRevision, usageHistoryRevision, refreshPermissions],
   );
   return (
     <PermissionContext.Provider value={value}>

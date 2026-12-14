@@ -57,6 +57,19 @@ import PersonalBaselineComparison from './behaviour/PersonalBaselineComparison';
 
 import BehaviourInsights from './behaviour/BehaviourInsights';
 import BehaviourSummaryScreen, {BehaviourSummaryEntry} from './BehaviourSummaryScreen';
+import MetricInfo from '../../components/analytics/MetricInfo';
+import {metricLabels} from '../../components/analytics/metricHelp';
+import type {MetricId} from '../../components/analytics/metricHelp';
+import type {BehaviourPattern} from '../../navigation/types';
+import {useThemedStyles, useUiTheme} from '../../theme/ThemeProvider';
+
+const patternMetrics: Record<BehaviourPattern, MetricId> = {
+  fragmentation: 'short',
+  reopening: 'reopens',
+  checking: 'checking',
+  switching: 'switching',
+  continuous: 'stretch',
+};
 
 /**
  * CognitiveGuard
@@ -346,6 +359,8 @@ function Notice({
   onAction?: () => void;
   warning?: boolean;
 }) {
+  const s = useThemedStyles(sBase);
+  const ui = useUiTheme();
   return (
     <View
       style={[
@@ -360,9 +375,9 @@ function Notice({
             : 'activity'
         }
         color={
-          warning
+          ui.paint(warning
             ? COLORS.amber
-            : COLORS.green
+            : COLORS.green, 'graphic')
         }
       />
 
@@ -416,18 +431,17 @@ function BehaviourIntelligenceScreen({
   navigation,
   route,
 }: Props) {
+  const s = useThemedStyles(sBase);
+  const ui = useUiTheme();
   const params =
     route.params;
 
   const focused =
     useIsFocused();
 
-  const [summaryOpen, setSummaryOpen] = useState(false);
-
-  const [period, setPeriod] =
-    useState<Period>(
-      params.period ?? 'week',
-    );
+  const summaryOpen = params.openSummary === true;
+  const period = params.period ?? 'today';
+  const pattern = params.section === 'baseline' ? undefined : params.section;
 
   const [today, setToday] =
     useState(
@@ -618,10 +632,13 @@ function BehaviourIntelligenceScreen({
           </Text>
 
           <Text style={s.headerSubtitle}>
-            Digital behaviour analysis
+            {pattern ? metricLabels[patternMetrics[pattern]] : params.section === 'baseline'
+              ? metricLabels.usual : 'Digital behaviour analysis'}
           </Text>
 
         </View>
+
+        {pattern && <MetricInfo metric={patternMetrics[pattern]} />}
 
         <Pressable
           onPress={refresh}
@@ -639,7 +656,7 @@ function BehaviourIntelligenceScreen({
           {refreshing ? (
             <ActivityIndicator
               size="small"
-              color={COLORS.green}
+              color={ui.paint(COLORS.green, 'graphic')}
             />
           ) : (
             <ScreenIcon
@@ -665,8 +682,9 @@ function BehaviourIntelligenceScreen({
             return (
               <Pressable
                 key={item.id}
+                testID={`behaviour-period-${item.id}`}
                 onPress={() =>
-                  setPeriod(item.id)
+                  navigation.setParams({period: item.id})
                 }
                 accessibilityRole="button"
                 accessibilityState={{
@@ -700,7 +718,7 @@ function BehaviourIntelligenceScreen({
           <ScreenIcon
             name="calendar"
             size={16}
-            color={COLORS.muted}
+            color={ui.paint(COLORS.muted, 'graphic')}
           />
 
           <Text style={s.dateText}>
@@ -720,7 +738,7 @@ function BehaviourIntelligenceScreen({
 
         </View>
 
-        <BehaviourSummaryEntry onPress={() => setSummaryOpen(true)} />
+        <BehaviourSummaryEntry onPress={() => navigation.setParams({openSummary: true})} />
 
       </View>
 
@@ -738,8 +756,8 @@ function BehaviourIntelligenceScreen({
           <RefreshControl
             refreshing={refreshing}
             onRefresh={refresh}
-            colors={[COLORS.green]}
-            tintColor={COLORS.green}
+            colors={[ui.paint(COLORS.green, 'accent')]}
+            tintColor={ui.paint(COLORS.green, 'accent')}
           />
         }>
 
@@ -809,7 +827,7 @@ function BehaviourIntelligenceScreen({
           <ScreenIcon
             name="clock"
             size={17}
-            color={COLORS.muted}
+            color={ui.paint(COLORS.muted, 'graphic')}
           />
 
           <View style={s.updateContent}>
@@ -841,7 +859,7 @@ function BehaviourIntelligenceScreen({
 
             <ActivityIndicator
               size="large"
-              color={COLORS.green}
+              color={ui.paint(COLORS.green, 'graphic')}
             />
 
             <Text style={s.stateTitle}>
@@ -868,7 +886,7 @@ function BehaviourIntelligenceScreen({
 
                 <ScreenIcon
                   name="warning"
-                  color={COLORS.amber}
+                  color={ui.paint(COLORS.amber, 'graphic')}
                   size={30}
                 />
 
@@ -934,8 +952,8 @@ function BehaviourIntelligenceScreen({
         {data !== null &&
           !hasRecordedSessions && (
             <Notice
-              title="No recorded sessions"
-              description="Completed application session records are not available for this period. Missing records do not necessarily mean zero usage."
+              title="No recorded app visits"
+              description="There are no completed app visits for this period. Tracking gaps can leave some activity unrecorded."
             />
           )}
 
@@ -946,6 +964,11 @@ function BehaviourIntelligenceScreen({
           <View
             style={s.analysisContent}>
 
+            {params.section === 'baseline' && <PersonalBaselineComparison data={data} />}
+            {pattern && hasRecordedSessions && !hasOverlap && (
+              <BehaviourPatterns data={data} featuredPattern={pattern} />
+            )}
+
             <BehaviourOverview
               data={data}
             />
@@ -953,9 +976,7 @@ function BehaviourIntelligenceScreen({
             {hasRecordedSessions &&
               !hasOverlap && (
                 <>
-                  <BehaviourPatterns
-                    data={data}
-                  />
+                  {!pattern && <BehaviourPatterns data={data} />}
 
                   <BehaviourTrendChart
                     data={data}
@@ -963,9 +984,7 @@ function BehaviourIntelligenceScreen({
                 </>
               )}
 
-            <PersonalBaselineComparison
-              data={data}
-            />
+            {params.section !== 'baseline' && <PersonalBaselineComparison data={data} />}
 
             <BehaviourInsights
               data={data}
@@ -1049,7 +1068,7 @@ function BehaviourIntelligenceScreen({
           <ScreenIcon
             name="shield"
             size={16}
-            color={COLORS.muted}
+            color={ui.paint(COLORS.muted, 'graphic')}
           />
 
           <Text style={s.footerTitle}>
@@ -1077,7 +1096,7 @@ function BehaviourIntelligenceScreen({
           period={PERIODS.find(item => item.id === period)?.label ?? 'Week'}
           appName={appName}
           iconUri={iconUri}
-          onClose={() => setSummaryOpen(false)}
+          onClose={() => navigation.setParams({openSummary: false})}
         />
       )}
 
@@ -1085,7 +1104,7 @@ function BehaviourIntelligenceScreen({
   );
 }
 
-const s = StyleSheet.create({
+const sBase = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: COLORS.background,

@@ -49,6 +49,7 @@ import InteractiveSessionTimeline
   from './InteractiveSessionTimeline';
 
 import colors from '../../theme/colors';
+import {useThemedStyles, useUiTheme} from '../../theme/ThemeProvider';
 
 type Props = {
   route: {
@@ -86,6 +87,7 @@ function ArrowIcon({
   direction: 'left' | 'right';
   color?: string;
 }) {
+  const ui = useUiTheme();
   return (
     <Svg
       width={20}
@@ -98,7 +100,7 @@ function ArrowIcon({
             ? 'M15 18l-6-6 6-6'
             : 'M9 18l6-6-6-6'
         }
-        stroke={color}
+        stroke={ui.paint(color, 'graphic')}
         strokeWidth={2}
         strokeLinecap="round"
         strokeLinejoin="round"
@@ -113,6 +115,8 @@ export default function SessionTimelineScreen({
   route,
   navigation,
 }: Props) {
+  const s = useThemedStyles(sBase);
+  const ui = useUiTheme();
   const insets = useSafeAreaInsets();
 
   const {
@@ -317,8 +321,8 @@ export default function SessionTimelineScreen({
           <RefreshControl
             refreshing={refreshing}
             onRefresh={handleRefresh}
-            tintColor={GREEN}
-            colors={[GREEN]}
+            tintColor={ui.paint(GREEN, 'accent')}
+            colors={[ui.paint(GREEN, 'accent')]}
           />
         }>
 
@@ -413,7 +417,7 @@ export default function SessionTimelineScreen({
           <View style={s.loadingCard}>
             <ActivityIndicator
               size="large"
-              color={GREEN}
+              color={ui.paint(GREEN, 'graphic')}
             />
 
             <Text style={s.heading}>
@@ -651,7 +655,7 @@ export default function SessionTimelineScreen({
 
             <Path
               d="M12 3l8 3v6c0 5-8 9-8 9s-8-4-8-9V6l8-3z"
-              stroke={GREEN}
+              stroke={ui.paint(GREEN, 'graphic')}
               strokeWidth={1.7}
               strokeLinejoin="round"
               fill="none"
@@ -659,7 +663,7 @@ export default function SessionTimelineScreen({
 
             <Path
               d="M8.5 12l2.5 2.5 4.5-5"
-              stroke={GREEN}
+              stroke={ui.paint(GREEN, 'graphic')}
               strokeWidth={1.7}
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -693,7 +697,7 @@ export default function SessionTimelineScreen({
   );
 }
 
-const s = StyleSheet.create({
+const sBase = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: colors.background,

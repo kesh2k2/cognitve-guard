@@ -10,6 +10,7 @@ import {
   Pressable,
   StyleSheet,
 } from 'react-native';
+import {metricLabels} from '../../../components/analytics/metricHelp';
 
 import Svg, {
   Path,
@@ -23,6 +24,7 @@ import type {
   BehaviourInsightEvidence,
   BehaviourInsightLevel,
 } from '../../../services/behaviour/behaviourTypes';
+import {useThemedStyles, useUiTheme} from '../../../theme/ThemeProvider';
 
 /**
  * CognitiveGuard
@@ -80,7 +82,7 @@ const EVIDENCE_LABELS: Record<
     'Overlapping sessions',
 
   fragmentationIndex:
-    'Fragmentation index',
+    metricLabels.short,
 
   briefSessionCount:
     'Brief sessions',
@@ -89,10 +91,10 @@ const EVIDENCE_LABELS: Record<
     'Eligible sessions',
 
   rapidReturnPercentage:
-    'Rapid return percentage',
+    'Share of quick app reopens',
 
   rapidReturnCount:
-    'Rapid returns',
+    metricLabels.reopens,
 
   eligibleReturnCount:
     'Eligible returns',
@@ -458,6 +460,7 @@ function EvidenceRow({
 }: {
   evidence: BehaviourInsightEvidence;
 }) {
+  const s = useThemedStyles(sBase);
   const hasThreshold =
     typeof evidence.threshold ===
       'number' &&
@@ -523,6 +526,8 @@ function InsightCard({
   expanded: boolean;
   onToggle: () => void;
 }) {
+  const s = useThemedStyles(sBase);
+  const ui = useUiTheme();
   const isDataQuality =
     insight.category ===
     'data-quality';
@@ -684,7 +689,7 @@ function InsightCard({
               <InsightIcon
                 name="chevron"
                 size={19}
-                color={COLORS.muted}
+                color={ui.paint(COLORS.muted, 'graphic')}
               />
 
             </View>
@@ -731,6 +736,8 @@ function InsightCard({
 function BehaviourInsights({
   data,
 }: Props) {
+  const s = useThemedStyles(sBase);
+  const ui = useUiTheme();
   const insights =
     data.insights;
 
@@ -827,7 +834,7 @@ function BehaviourInsights({
 
           <InsightIcon
             name="sparkles"
-            color="#B8DFCA"
+            color={ui.paint("#B8DFCA", 'graphic')}
             size={21}
           />
 
@@ -983,7 +990,7 @@ function BehaviourInsights({
   );
 }
 
-const s = StyleSheet.create({
+const sBase = StyleSheet.create({
   container: {
     gap: 14,
   },
