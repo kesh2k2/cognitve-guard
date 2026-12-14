@@ -24,6 +24,7 @@ import { leadingApp } from '../../services/behaviour/switchingAnalytics';
 import type { SwitchingPeriod } from '../../services/behaviour/switchingAnalytics';
 import { usePermissions } from '../../services/permissions/PermissionProvider';
 import {
+  readConnectedAppMetadata,
   readUsageMetadata,
   usagePermissionError,
 } from '../../services/usage/usageMetadata';
@@ -43,6 +44,7 @@ import {
 import type { Selection } from './SwitchingVisuals';
 import { useThemedStyles, useUiTheme } from '../../theme/ThemeProvider';
 import { MotionEntrance, useGentleLayout } from '../../components/motion';
+import { AllConnectionsExplorer } from './AllConnectionsExplorer';
 
 const periods = [
   { id: 'today', label: 'Today' },
@@ -61,18 +63,31 @@ export default function SwitchingScreen({
     route.params?.period ?? 'today',
   );
   const [selection, setSelection] = useState<Selection>(null);
+  const [mode, setMode] = useState<'top' | 'all'>('top');
   const [page, setPage] = useState(0);
   const [nodePage, setNodePage] = useState(0);
-  const [metadata, setMetadata] = useState<
-    ReadonlyMap<string, UsageAppMetadata>
-  >(new Map());
+  const [metadata, setMetadata] = useState<{
+    revision: number;
+    values: Map<string, UsageAppMetadata | null>;
+  }>();
   const [metadataBlocked, setMetadataBlocked] = useState<number | null>(null);
-  const { refreshPermissions, usageAccessRevision } = usePermissions();
-  const { data, loading, blocked, error, refresh } =
+  const { refreshPermissions, usageAccess, usageAccessRevision } =
+    usePermissions();
+  const { data, loading, blocked, error, refresh, revision } =
     useSwitchingAnalytics(period);
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const detailsY = useRef<number | null>(null);
   const jump = useRef(false);
+  const lockScroll = useCallback((active: boolean) => {
+    scroll.current?.setNativeProps({ scrollEnabled: !active });
+  }, []);
+  const revealMap = useCallback((y: number) => {
+    scroll.current?.scrollTo({ y, animated: false });
+  }, []);
+  useEffect(() => {
+    setSelection(null);
+    setMetadata(undefined);
+  }, [revision, usageAccess]);
   const pair =
     selection?.kind === 'pair'
       ? data?.pairs.find(item => item.id === selection.id)
@@ -87,6 +102,8 @@ export default function SwitchingScreen({
   }, [data, selection, valid]);
   const packages = useMemo(() => {
     if (!data) return '';
+    if (mode === 'all')
+      return JSON.stringify(data.nodes.map(item => item.id).sort());
     const visiblePairs = pairPage(data.pairs, page).pairs;
     const connected = node ? pairPage(node.pairs, nodePage).pairs : [];
     const leaders = node
@@ -108,34 +125,61 @@ export default function SwitchingScreen({
         ),
       ]),
     ]);
-  }, [data, node, nodePage, pair, page]);
+  }, [data, mode, node, nodePage, pair, page]);
   useEffect(() => {
-    let active = true;
-    if (!packages) {
-      setMetadata(new Map());
+    if (
+      !packages ||
+      usageAccess !== true ||
+      blocked ||
+      metadataBlocked === usageAccessRevision
+    )
       return;
-    }
-    readUsageMetadata(JSON.parse(packages) as string[])
+    let active = true;
+    const values =
+      metadata?.revision === revision ? metadata.values : undefined;
+    const missing = (JSON.parse(packages) as string[]).filter(
+      id => !values?.has(id),
+    );
+    if (!missing.length) return;
+    const read = mode === 'all' ? readConnectedAppMetadata : readUsageMetadata;
+    read(missing)
       .then(result => {
-        if (active) setMetadata(result);
+        if (!active) return;
+        const next = new Map(values);
+        for (const id of missing) next.set(id, result.get(id) ?? null);
+        setMetadata({ revision, values: next });
       })
       .catch(failure => {
         if (active && usagePermissionError(failure)) {
           setMetadataBlocked(usageAccessRevision);
-          setMetadata(new Map());
+          setMetadata(undefined);
           refreshPermissions();
         }
       });
     return () => {
       active = false;
     };
-  }, [packages, refreshPermissions, usageAccessRevision]);
+  }, [
+    blocked,
+    metadata,
+    metadataBlocked,
+    mode,
+    packages,
+    refreshPermissions,
+    revision,
+    usageAccess,
+    usageAccessRevision,
+  ]);
   const identify = useCallback(
-    (id: string) => ({
-      name: metadata.get(id)?.appName ?? data?.names.get(id) ?? id,
-      iconUri: metadata.get(id)?.appIcon ?? null,
-    }),
-    [data, metadata],
+    (id: string) => {
+      const value =
+        metadata?.revision === revision ? metadata.values.get(id) : undefined;
+      return {
+        name: value?.appName ?? data?.names.get(id) ?? id,
+        iconUri: value?.appIcon ?? null,
+      };
+    },
+    [data, metadata, revision],
   );
 
   const openRankedPair = (id: string) => {
@@ -147,11 +191,14 @@ export default function SwitchingScreen({
     }
     setSelection({ kind: 'pair', id });
   };
-  const choose = (next: Selection) => {
-    transition();
-    setNodePage(0);
-    setSelection(next);
-  };
+  const choose = useCallback(
+    (next: Selection) => {
+      transition();
+      setNodePage(0);
+      setSelection(next);
+    },
+    [transition],
+  );
   return (
     <SafeAreaView style={styles.root}>
       <View style={styles.header}>
@@ -182,6 +229,7 @@ export default function SwitchingScreen({
       >
         <ScrollView
           ref={scroll}
+          keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.content}
           refreshControl={
             <RefreshControl
@@ -241,53 +289,88 @@ export default function SwitchingScreen({
           {data && (
             <>
               <SwitchingOverview data={data} identify={identify} />
-              <AppConnectionMap
-                data={data}
-                identify={identify}
-                selection={valid}
-                onSelect={choose}
-              />
-              {node && (
-                <NodeDetails
-                  key={node.id}
-                  node={node}
-                  identify={identify}
-                  page={nodePage}
-                  onPage={setNodePage}
-                  onPair={item => choose({ kind: 'pair', id: item.id })}
-                />
-              )}
-              {pair && (
-                <View
-                  onLayout={event => {
-                    detailsY.current = event.nativeEvent.layout.y;
-                    if (jump.current) {
-                      scroll.current?.scrollTo({
-                        y: detailsY.current,
-                        animated: false,
-                      });
-                      jump.current = false;
-                    }
-                  }}
-                >
-                  <MotionEntrance revision={pair.id} distance={3}>
-                    <PairDetails
-                      key={`${period}:${pair.id}`}
-                      data={data}
-                      pair={pair}
-                      identify={identify}
-                    />
-                  </MotionEntrance>
+              <DashboardPanel>
+                <View style={styles.periods}>
+                  {(['top', 'all'] as const).map(value => (
+                    <Pressable
+                      key={value}
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        value === 'top' ? 'Top Connections' : 'All Connections'
+                      }
+                      accessibilityState={{ selected: mode === value }}
+                      style={[styles.period, mode === value && styles.selected]}
+                      onPress={() => setMode(value)}
+                    >
+                      <Text style={styles.periodText}>
+                        {value === 'top'
+                          ? 'Top Connections'
+                          : 'All Connections'}
+                      </Text>
+                    </Pressable>
+                  ))}
                 </View>
+              </DashboardPanel>
+              {mode === 'all' ? (
+                <AllConnectionsExplorer
+                  data={data}
+                  identify={identify}
+                  selection={valid}
+                  onSelect={choose}
+                  onGesture={lockScroll}
+                  onReveal={revealMap}
+                />
+              ) : (
+                <>
+                  <AppConnectionMap
+                    data={data}
+                    identify={identify}
+                    selection={valid}
+                    onSelect={choose}
+                  />
+                  {node && (
+                    <NodeDetails
+                      key={node.id}
+                      node={node}
+                      identify={identify}
+                      page={nodePage}
+                      onPage={setNodePage}
+                      onPair={item => choose({ kind: 'pair', id: item.id })}
+                    />
+                  )}
+                  {pair && (
+                    <View
+                      onLayout={event => {
+                        detailsY.current = event.nativeEvent.layout.y;
+                        if (jump.current) {
+                          scroll.current?.scrollTo({
+                            y: detailsY.current,
+                            animated: false,
+                          });
+                          jump.current = false;
+                        }
+                      }}
+                    >
+                      <MotionEntrance revision={pair.id} distance={3}>
+                        <PairDetails
+                          key={`${period}:${pair.id}`}
+                          data={data}
+                          pair={pair}
+                          identify={identify}
+                        />
+                      </MotionEntrance>
+                    </View>
+                  )}
+                  <PairRankings
+                    ranked={data.pairs}
+                    page={page}
+                    onPage={setPage}
+                    identify={identify}
+                    selected={pair?.id}
+                    onSelect={item => openRankedPair(item.id)}
+                  />
+                </>
               )}
-              <PairRankings
-                ranked={data.pairs}
-                page={page}
-                onPage={setPage}
-                identify={identify}
-                selected={pair?.id}
-                onSelect={item => openRankedPair(item.id)}
-              />
             </>
           )}
         </ScrollView>
@@ -330,10 +413,11 @@ const stylesBase = StyleSheet.create({
     minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: 4,
     borderRadius: 11,
     backgroundColor: '#EFF6F1',
   },
   selected: { backgroundColor: '#CFEADB' },
-  periodText: { color: c.darkGreen, fontWeight: '700' },
+  periodText: { color: c.darkGreen, fontWeight: '700', textAlign: 'center' },
   retry: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' },
 });

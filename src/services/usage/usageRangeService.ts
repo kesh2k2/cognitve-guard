@@ -62,12 +62,23 @@ type PendingRange = {start: string; end: string; includeDaily: boolean; promise:
 const inFlight = new Set<PendingRange>();
 let generation = 0;
 let dateContext = '';
+const invalidationListeners = new Set<() => void>();
 
 export class StaleUsageSnapshotError extends Error {}
 
 export function invalidateUsageSnapshots(): void {
   generation++;
   inFlight.clear();
+  for (const notify of invalidationListeners) notify();
+}
+
+export function subscribeUsageSnapshotInvalidation(notify: () => void): () => void {
+  invalidationListeners.add(notify);
+  return () => { invalidationListeners.delete(notify); };
+}
+
+export function readUsageSnapshotRevision(): number {
+  return generation;
 }
 
 export function getUsageClockKey(now = new Date()): string {
@@ -77,8 +88,9 @@ export function getUsageClockKey(now = new Date()): string {
 export function getUsageSnapshotGeneration(): number {
   const context = getUsageClockKey();
   if (dateContext !== context) {
+    const previous = dateContext;
     dateContext = context;
-    invalidateUsageSnapshots();
+    if (previous) invalidateUsageSnapshots();
   }
   return generation;
 }

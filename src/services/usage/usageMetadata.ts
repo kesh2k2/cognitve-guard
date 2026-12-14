@@ -94,3 +94,17 @@ export async function readUsageMetadata(
   }
   return result;
 }
+
+/** The explorer can request every connected app through the existing native batch limit. */
+export async function readConnectedAppMetadata(
+  packages: readonly string[],
+): Promise<Map<string, UsageAppMetadata>> {
+  const expected = getUsageSnapshotGeneration();
+  const result = new Map<string, UsageAppMetadata>();
+  for (let index = 0; index < packages.length; index += limit) {
+    const batch = await readUsageMetadata(packages.slice(index, index + limit));
+    if (expected !== getUsageSnapshotGeneration()) throw new StaleUsageSnapshotError();
+    for (const [id, detail] of batch) result.set(id, detail);
+  }
+  return result;
+}

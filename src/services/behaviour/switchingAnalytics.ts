@@ -28,6 +28,8 @@ export type SwitchingPair = Counts & {
   b: string;
   aToB: number;
   bToA: number;
+  quickAToB: number;
+  quickBToA: number;
   share: number;
   events: AppSwitchEvent[];
 };
@@ -188,6 +190,8 @@ export function buildSwitchingAnalytics(
         b,
         aToB: 0,
         bToA: 0,
+        quickAToB: 0,
+        quickBToA: 0,
         share: 0,
         events: [],
       };
@@ -198,8 +202,13 @@ export function buildSwitchingAnalytics(
     const date = formatLocalDate(when);
     addEvent(counts, event, hour, date);
     addEvent(pair, event, hour, date);
-    if (fromPackageName === a) pair.aToB++;
-    else pair.bToA++;
+    if (fromPackageName === a) {
+      pair.aToB++;
+      pair.quickAToB += Number(event.isRapidSwitch);
+    } else {
+      pair.bToA++;
+      pair.quickBToA += Number(event.isRapidSwitch);
+    }
     pair.events.push(event);
     const from = getNode(fromPackageName);
     const to = getNode(toPackageName);

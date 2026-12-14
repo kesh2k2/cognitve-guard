@@ -41,7 +41,7 @@ export type AppIdentity = { name: string; iconUri: string | null };
 export type IdentifyApp = (id: string) => AppIdentity;
 export type Selection = { kind: 'app' | 'pair'; id: string } | null;
 const pageSize = 6;
-const percent = (share: number) =>
+export const percent = (share: number) =>
   share > 0 && share < 0.01 ? '<1%' : `${Math.round(share * 100)}%`;
 const dayLabel = (date: string) =>
   new Date(`${date}T12:00:00`).toLocaleDateString(undefined, {
@@ -476,7 +476,7 @@ export const AppConnectionMap = memo(function AppConnectionMapView({
   );
 });
 
-function PairHeading({
+export function PairHeading({
   pair,
   identify,
 }: {
@@ -537,7 +537,7 @@ function Direction({
   );
 }
 
-export function pairPage(pairs: SwitchingPair[], page: number) {
+export function pairPage<T>(pairs: readonly T[], page: number) {
   const pages = Math.max(1, Math.ceil(pairs.length / pageSize));
   const index = Math.max(0, Math.min(page, pages - 1));
   return {
@@ -547,7 +547,7 @@ export function pairPage(pairs: SwitchingPair[], page: number) {
   };
 }
 
-function PageControls({
+export function PageControls({
   page,
   pages,
   onPage,
@@ -659,12 +659,14 @@ export function NodeDetails({
   onPair,
   page,
   onPage,
+  quick,
 }: {
   node: SwitchingNode;
   identify: IdentifyApp;
   onPair: (pair: SwitchingPair) => void;
   page: number;
   onPage: (page: number) => void;
+  quick?: number;
 }) {
   const styles = useThemedStyles(stylesBase);
   const shown = pairPage(node.pairs, page);
@@ -683,6 +685,7 @@ export function NodeDetails({
       <Text style={styles.small}>
         {node.total} switches across {node.pairs.length} connected apps
       </Text>
+      {quick !== undefined && <Text style={styles.small}>{quick} quick switches</Text>}
       <Text style={styles.small}>
         Most frequent origin: {origin ? identify(origin).name : '—'}
       </Text>
