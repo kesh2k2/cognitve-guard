@@ -20,7 +20,7 @@ function UsageAccessGate({
 }: React.PropsWithChildren<{ onGoBack?: () => void; blocked?: boolean }>) {
   const styles = useThemedStyles(stylesBase);
   const ui = useUiTheme();
-  const { usageAccess, usageHistoryRevision } = usePermissions();
+  const { usageAccess, usageAccessRevision, usageHistoryRevision } = usePermissions();
   const insets = useSafeAreaInsets();
   const openingSettings = useRef(false);
 
@@ -37,7 +37,7 @@ function UsageAccessGate({
   };
 
   if (usageAccess === true && !blocked) {
-    return <React.Fragment key={usageHistoryRevision}>{children}</React.Fragment>;
+    return <React.Fragment key={`${usageAccessRevision}:${usageHistoryRevision}`}>{children}</React.Fragment>;
   }
 
   return (

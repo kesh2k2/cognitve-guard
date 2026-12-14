@@ -2,6 +2,8 @@ import { NativeModules } from 'react-native';
 import { formatHourlyDuration } from '../usage/hourlyAnalyticsService';
 import { defaultAppearance, normaliseAppearance } from '../../theme/appearance';
 import type { AppearancePreferences } from '../../theme/appearance';
+import {normalizeRecommendationFeedback} from '../recommendations/recommendationFeedback';
+import type {FeedbackChoice, RecommendationFeedback} from '../recommendations/recommendationFeedback';
 
 export const avatars = ['leaf', 'sun', 'moon', 'shield'] as const;
 export type Avatar = (typeof avatars)[number];
@@ -17,7 +19,7 @@ export type DurationPreferences = {
 };
 export type LocalPreferences = LocalProfile &
   DurationPreferences &
-  AppearancePreferences & { version: string | null };
+  AppearancePreferences & { version: string | null; recommendationFeedback?: RecommendationFeedback };
 export const defaultProfile: LocalProfile = {
   displayName: '',
   occupation: '',
@@ -100,7 +102,21 @@ export async function loadLocalPreferences(): Promise<LocalPreferences> {
     durationStyle: raw.durationStyle === 'words' ? 'words' : 'compact',
     showSeconds: raw.showSeconds !== false,
     version: typeof raw.version === 'string' ? raw.version : null,
+    ...(raw.recommendationFeedback && {recommendationFeedback: normalizeRecommendationFeedback(raw.recommendationFeedback)}),
   };
+}
+
+export function supportsRecommendationFeedback() {
+  const native = NativeModules.AppSettingsModule;
+  return typeof native?.saveRecommendationFeedback === 'function' && typeof native?.resetRecommendationFeedback === 'function';
+}
+
+export async function persistRecommendationFeedback(id?: string, choice?: FeedbackChoice | 'clear'): Promise<RecommendationFeedback> {
+  const native = NativeModules.AppSettingsModule;
+  if (!supportsRecommendationFeedback()) throw new Error('Insight feedback is unavailable.');
+  const stored = id && choice ? await native.saveRecommendationFeedback(id, choice) : await native.resetRecommendationFeedback();
+  if (!stored || typeof stored !== 'object') throw new Error('Could not save insight feedback.');
+  return normalizeRecommendationFeedback(stored);
 }
 
 export async function persistProfile(

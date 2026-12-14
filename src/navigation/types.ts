@@ -14,6 +14,10 @@ export type DetailedAnalyticsParams = AppAnalyticsParams & {
   period: 'today' | 'week' | 'month';
 };
 
+export type TimeAnalyticsParams = Omit<DetailedAnalyticsParams, 'packageName'> & {
+  packageName?: string;
+};
+
 export type BehaviourPattern =
   | 'fragmentation'
   | 'reopening'
@@ -47,9 +51,9 @@ export type RootStackParamList = {
 
   SessionAnalytics: DetailedAnalyticsParams;
 
-  HourlyAnalytics: DetailedAnalyticsParams & { showHeatmap?: boolean };
+  HourlyAnalytics: TimeAnalyticsParams & { showHeatmap?: boolean };
 
-  NightTimeAnalytics: DetailedAnalyticsParams;
+  NightTimeAnalytics: TimeAnalyticsParams;
 
   UsageHistoryAnalytics: DetailedAnalyticsParams & {
     selectedPeriod?: DetailedAnalyticsParams['period'];

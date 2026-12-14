@@ -3,7 +3,6 @@ import {calculateBehaviourIntelligence} from '../../src/services/behaviour/behav
 import {prepareBehaviourDataset} from '../../src/services/behaviour/behaviourDataService';
 import {createBehaviourSummary} from '../../src/services/behaviour/behaviourSummaryService';
 import {createDashboardLoader} from '../../src/services/dashboard/dashboardService';
-import {personalisedInsights} from '../../src/services/dashboard/personalisedInsights';
 import {buildSwitchingAnalytics} from '../../src/services/behaviour/switchingAnalytics';
 import {calculateHourlyUsageAnalytics} from '../../src/services/usage/hourlyAnalyticsService';
 import {calculateNightTimeAnalytics} from '../../src/services/usage/nightTimeAnalyticsService';
@@ -97,7 +96,6 @@ test('maps one snapshot to existing Usage and Behaviour metrics, matched trends 
   expect(behaviour.week).toMatchObject({
     fragmentationIndex: summary.metrics.find(metric => metric.id === 'short')?.value,
     insights: intelligence.insights,
-    recommendations: summary.suggestions,
   });
   expect(behaviour.personalBaseline).toMatchObject({hasSufficientData: true, averageDailyUsageMs: 20 * minute});
   expect(behaviour.baselineComparisons).toContainEqual(expect.objectContaining({
@@ -108,9 +106,11 @@ test('maps one snapshot to existing Usage and Behaviour metrics, matched trends 
   expect(quality).toMatchObject({coverage: 'observed', freshnessMs: 0, availability: 'available'});
   const switching = buildSwitchingAnalytics(usage('2026-06-18', date, visits), 'today');
   expect(result.data.switching.pair?.total).toBe(switching.pairs[0].total);
-  const insight = personalisedInsights(result.data, ms => `${ms / minute}m`);
-  expect(insight.find(item => item.id === 'night')).toMatchObject({measurement: '23m', period: `Today · ${date}`});
-  expect(insight.some(item => item.id === 'pair')).toBe(false);
+  const {candidates} = result.data.recommendations;
+  expect(candidates.find(item => item.id === 'night-recurring')).toMatchObject({
+    evidence: [expect.objectContaining({metric: 'nightDays', value: 3}), expect.objectContaining({metric: 'nightDuration', value: 83 * minute})],
+  });
+  expect(candidates.some(item => item.category === 'connections')).toBe(false);
   await load(current);
   expect(native.getUsageAppMetadata).toHaveBeenCalledTimes(1);
 });
@@ -121,13 +121,13 @@ test('confirmed zero requires observation, and a zero comparison baseline has no
     status: 'ready', data: {
       quality: {availability: 'confirmed-zero'}, today: {screenTimeMs: 0, completedSessionCount: 0},
       comparisons: {daily: {coverage: 'complete', change: {previousMs: 0, percentChange: null}}},
-      behaviour: {week: {recommendations: []}, personalBaseline: {hasSufficientData: false}},
+      behaviour: {personalBaseline: {hasSufficientData: false}}, recommendations: {items: []},
     },
   });
   expect(native.getUsageAppMetadata).not.toHaveBeenCalled();
   const data = await createDashboardLoader()(current);
   if (data.status !== 'ready') throw new Error('Expected measured zero');
-  expect(personalisedInsights(data.data, String)).toEqual([]);
+  expect(data.data.recommendations.items).toEqual([]);
 });
 
 test('partial observation retains provisional time and keeps missing hours, days and comparisons unknown', async () => {

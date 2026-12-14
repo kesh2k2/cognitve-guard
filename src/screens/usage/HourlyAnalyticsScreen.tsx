@@ -33,6 +33,7 @@ import type {
 
 import {
   getAppSessionAnalytics,
+  getOverallSessionAnalytics,
 } from '../../services/usage/sessionAnalyticsService';
 
 import type {
@@ -100,7 +101,9 @@ function HourlyAnalyticsScreen({
     if (mode === 'focus') setLoading(true);
     setRefreshing(mode === 'manual');
     try {
-      const data = await getAppSessionAnalytics(packageName, startDate, endDate);
+      const data = packageName
+        ? await getAppSessionAnalytics(packageName, startDate, endDate)
+        : await getOverallSessionAnalytics(startDate, endDate);
       if (!isCurrent()) return;
       const updatedAt = new Date(data.snapshotAtMs ?? Date.now());
       setAnalytics(data);

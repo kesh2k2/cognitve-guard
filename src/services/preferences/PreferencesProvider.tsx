@@ -14,6 +14,8 @@ import {
   persistDuration,
   persistProfile,
   persistAppearance,
+  persistRecommendationFeedback,
+  supportsRecommendationFeedback,
   preferredDuration,
 } from './localPreferences';
 import type {
@@ -22,6 +24,7 @@ import type {
   PhotoChange,
 } from './localPreferences';
 import type { AppearancePreferences } from '../../theme/appearance';
+import type {FeedbackChoice} from '../recommendations/recommendationFeedback';
 
 type ContextValue = {
   preferences: typeof defaultPreferences;
@@ -31,6 +34,7 @@ type ContextValue = {
   saveProfile: (profile: LocalProfile, photo?: PhotoChange) => Promise<void>;
   saveDuration: (duration: DurationPreferences) => Promise<void>;
   saveAppearance: (appearance: AppearancePreferences) => Promise<void>;
+  saveFeedback?: (id?: string, choice?: FeedbackChoice | 'clear') => Promise<void>;
 };
 const PreferenceContext = createContext<ContextValue>({
   preferences: defaultPreferences,
@@ -109,6 +113,11 @@ export function PreferencesProvider({ children }: React.PropsWithChildren) {
     },
     [awaitPreferences],
   );
+  const saveFeedback = useCallback(async (id?: string, choice?: FeedbackChoice | 'clear') => {
+    await awaitPreferences();
+    const recommendationFeedback = await persistRecommendationFeedback(id, choice);
+    setPreferences(previous => ({...previous, recommendationFeedback}));
+  }, [awaitPreferences]);
   const context = useMemo(
     () => ({
       preferences,
@@ -118,6 +127,7 @@ export function PreferencesProvider({ children }: React.PropsWithChildren) {
       saveProfile,
       saveDuration,
       saveAppearance,
+      saveFeedback: supportsRecommendationFeedback() ? saveFeedback : undefined,
     }),
     [
       preferences,
@@ -127,6 +137,7 @@ export function PreferencesProvider({ children }: React.PropsWithChildren) {
       saveProfile,
       saveDuration,
       saveAppearance,
+      saveFeedback,
     ],
   );
   return (

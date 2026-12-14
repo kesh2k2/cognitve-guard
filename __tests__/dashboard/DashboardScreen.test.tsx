@@ -7,6 +7,7 @@ import {SafeAreaProvider} from 'react-native-safe-area-context';
 import {Circle, Path, Rect} from 'react-native-svg';
 import {DASHBOARD_REFRESH_MS} from '../../src/hooks/useDashboard';
 import DashboardScreen from '../../src/screens/dashboard/DashboardScreen';
+import {RecommendationCard} from '../../src/screens/usage/behaviour/RecommendationCards';
 import {PermissionProvider} from '../../src/services/permissions/PermissionProvider';
 import type {UsageRangeSnapshot} from '../../src/services/usage/usageRangeService';
 
@@ -372,13 +373,38 @@ test('uses two metric columns on a narrow phone and reflows on a wide screen', a
   }
 });
 
-test('an insight explains a real measurement and opens a relevant analytics route', async () => {
+test('the compact insights panel opens the shared Personal Insights screen', async () => {
   await act(async () => { screen = create(tree()); });
-  expect(hasText('App use during night hours')).toBe(true);
-  await pressLabel('Explain App use during night hours');
-  expect(hasText('Based on completed app visits. This measures app use.')).toBe(true);
-  const link = screen.root.findAll(node => typeof node.props.onPress === 'function' &&
-    node.findAllByType(Text).some(label => label.props.children === 'Open related analytics')).at(-1)!;
-  await act(async () => { link.props.onPress(); });
-  expect(mockNavigate).toHaveBeenCalledWith('Usage', {period: 'Today', appFeature: 'night'});
+  expect(hasText('More recorded activity is needed for a personal insight.')).toBe(true);
+  await pressLabel('View All Insights');
+  expect(mockNavigate).toHaveBeenCalledWith('BehaviourIntelligence', {
+    scope: 'overall', period: 'week', openSummary: true,
+  });
+});
+
+test('history and permission revisions remove already rendered recommendation cards', async () => {
+  const lengthy = (from: string, to: string) => {
+    const recorded = snapshot(from, to, 'Reader');
+    const [visit] = recorded.sessions;
+    visit.startTimestamp = visit.endTimestamp - 65 * 60_000;
+    visit.durationMs = 65 * 60_000;
+    return recorded;
+  };
+  native.getUsageRangeSnapshot.mockImplementation(lengthy);
+  await act(async () => { screen = create(tree()); });
+  expect(screen.root.findAllByType(RecommendationCard).length).toBeGreaterThan(0);
+
+  native.getUsageRangeSnapshot.mockImplementationOnce((from, to) => snapshot(from, to));
+  await act(async () => { DeviceEventEmitter.emit('CognitiveGuardUsageHistoryChanged'); });
+  expect(screen.root.findAllByType(RecommendationCard)).toHaveLength(0);
+  await act(async () => { manualRefresh(); });
+  expect(screen.root.findAllByType(RecommendationCard).length).toBeGreaterThan(0);
+
+  native.hasUsageAccess.mockResolvedValue(false);
+  await act(async () => { DeviceEventEmitter.emit('CognitiveGuardUsageAccessChanged'); });
+  expect(screen.root.findAllByType(RecommendationCard)).toHaveLength(0);
+  native.hasUsageAccess.mockResolvedValue(true);
+  native.getUsageRangeSnapshot.mockImplementation((from, to) => snapshot(from, to));
+  await act(async () => { DeviceEventEmitter.emit('CognitiveGuardUsageAccessChanged'); });
+  expect(screen.root.findAllByType(RecommendationCard)).toHaveLength(0);
 });

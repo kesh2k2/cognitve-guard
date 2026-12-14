@@ -6,6 +6,7 @@ import type {
   PersonalBehaviourBaseline,
 } from '../behaviour/behaviourTypes';
 import type {UsageComparison} from '../usage/usageComparisonService';
+import type {RecommendationResult} from '../recommendations/recommendationTypes';
 import type {UsageIntelligenceSnapshot, UsageSnapshotDay} from '../usage/usageSnapshotService';
 
 export type DashboardCoverage = 'observed' | 'partial' | 'missing';
@@ -46,13 +47,13 @@ export type DashboardBehaviour = {
   fragmentationIndex: number | null;
   sessionsPerUsageHour: number | null;
   insights: BehaviourInsight[];
-  recommendations: BehaviourSummaryModel['suggestions'];
 };
 
 export type DashboardData = {
   permission: 'granted';
   date: string;
   timeZoneId: string;
+  recommendations: RecommendationResult;
   quality: {
     availability: 'available' | 'partial' | 'insufficient' | 'confirmed-zero';
     coverage: DashboardCoverage;

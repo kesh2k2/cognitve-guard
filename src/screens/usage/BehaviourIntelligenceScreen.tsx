@@ -57,6 +57,7 @@ import PersonalBaselineComparison from './behaviour/PersonalBaselineComparison';
 
 import BehaviourInsights from './behaviour/BehaviourInsights';
 import BehaviourSummaryScreen, {BehaviourSummaryEntry} from './BehaviourSummaryScreen';
+import {openRecommendationEvidence} from '../../navigation/recommendationDestinations';
 import MetricInfo from '../../components/analytics/MetricInfo';
 import {metricLabels} from '../../components/analytics/metricHelp';
 import type {MetricId} from '../../components/analytics/metricHelp';
@@ -554,7 +555,7 @@ function BehaviourIntelligenceScreen({
    * Do not create another usage
    * refresh interval in this screen.
    */
-  const analysis = useBehaviourIntelligence(query);
+  const analysis = useBehaviourIntelligence(query, summaryOpen);
   const {
     data,
     loading,
@@ -1093,10 +1094,15 @@ function BehaviourIntelligenceScreen({
           startDate={range.startDate}
           endDate={range.endDate}
           today={today}
-          period={PERIODS.find(item => item.id === period)?.label ?? 'Week'}
+          period={period}
           appName={appName}
           iconUri={iconUri}
           onClose={() => navigation.setParams({openSummary: false})}
+          onPeriodChange={value => navigation.setParams({period: value})}
+          onOpenEvidence={(item, names) => {
+            navigation.setParams({openSummary: false});
+            openRecommendationEvidence(navigation, item, period, names, params.scope === 'application' ? params : undefined);
+          }}
         />
       )}
 

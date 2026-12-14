@@ -26,6 +26,8 @@ import type {
 import colors from '../../theme/colors';
 import {metricLabels} from '../../components/analytics/metricHelp';
 import {useThemedStyles, useUiTheme} from '../../theme/ThemeProvider';
+import type {InsightPeriod, Recommendation} from '../../services/recommendations/recommendationTypes';
+import {GeneralGuidance, RecommendationList} from './behaviour/RecommendationCards';
 
 const forest = '#173E35';
 const plum = '#30264E';
@@ -261,21 +263,22 @@ type Props = {
   startDate: string;
   endDate: string;
   today: string;
-  period: string;
+  period: InsightPeriod;
   appName: string | null;
   iconUri?: string;
   onClose: () => void;
+  onPeriodChange: (period: InsightPeriod) => void;
+  onOpenEvidence: (item: Recommendation, names: ReadonlyMap<string, string>) => void;
 };
 
 export default function BehaviourSummaryScreen({
-  analysis, startDate, endDate, today, period, appName, iconUri, onClose,
+  analysis, startDate, endDate, today, period, appName, iconUri, onClose, onPeriodChange, onOpenEvidence,
 }: Props) {
   const s = useThemedStyles(sBase);
   const ui = useUiTheme();
   const {data, error, loading, refreshing, refresh, retry} = analysis;
   const [failedIconUri, setFailedIconUri] = useState<string>();
   const summary = useMemo(() => data && createBehaviourSummary(data), [data]);
-  const top = summary?.suggestions[0];
   const comparison = summary?.comparison;
   const range = startDate === endDate
     ? dateLabel(endDate, true)
@@ -292,7 +295,7 @@ export default function BehaviourSummaryScreen({
               onPress={onClose} style={({pressed}) => [s.headerButton, pressed && s.pressed]}>
               <Icon name="back" color={ui.paint(forest, 'graphic')} />
             </Pressable>
-            <Text accessibilityRole="header" style={s.screenTitle}>Your Digital Story</Text>
+            <Text accessibilityRole="header" style={s.screenTitle}>Your Personal Insights</Text>
             <Pressable accessibilityRole="button" accessibilityLabel="Refresh summary"
               accessibilityState={{disabled: loading || refreshing, busy: refreshing}}
               disabled={loading || refreshing} onPress={refresh}
@@ -305,7 +308,14 @@ export default function BehaviourSummaryScreen({
               <Image source={{uri: iconUri}} style={s.appIcon} onError={() => setFailedIconUri(iconUri)} />
             ) : <Icon name="short" color={ui.paint(forest, 'graphic')} size={19} />}
             <Text style={s.scopeName}>{appName ?? 'All recorded apps'}</Text>
-            <Text style={s.period}>{period}</Text>
+          </View>
+          <View style={s.scope}>
+            {(['today', 'week', 'month'] as const).map(value => (
+              <Pressable key={value} accessibilityRole="button" accessibilityState={{selected: period === value}}
+                onPress={() => onPeriodChange(value)} style={[s.period, period === value && s.activePeriod]}>
+                <Text style={s.periodText}>{{today: 'Today', week: 'Week', month: 'Month'}[value]}</Text>
+              </Pressable>
+            ))}
           </View>
           <Text style={s.dateRange}>{range}</Text>
 
@@ -339,8 +349,9 @@ export default function BehaviourSummaryScreen({
                   <Text style={s.heroValue}>
                     {summary.totalActiveMs === null ? 'Unavailable' : formatSummaryDuration(summary.totalActiveMs)}
                   </Text>
-                  <Text accessibilityRole="header" style={s.heroTitle}>{summary.headline}</Text>
-                  <Text style={s.heroCopy}>{summary.description}</Text>
+                  <Text style={s.heroCopy}>
+                    {data?.summary.sessionCount ?? 0} recorded visits across {data?.summary.recordedDays ?? 0} tracked dates.
+                  </Text>
                   {comparison && (
                     <Text style={s.heroComparison}>
                       {comparison.direction === 'stable' ? '≈ Similar to usual'
@@ -352,18 +363,7 @@ export default function BehaviourSummaryScreen({
                   )}
                 </View>
 
-                <View style={s.section}>
-                  <Text accessibilityRole="header" style={s.sectionTitle}>What you can try</Text>
-                  {top ? summary.suggestions.map(item => (
-                    <Disclosure key={item.id} title={item.title} subtitle={item.action} icon={item.icon}>
-                      <Text style={s.body}>{item.evidence}</Text>
-                    </Disclosure>
-                  )) : (
-                    <Text style={[s.body, s.notice]}>{summary.status === 'limited'
-                      ? 'We need records without overlap to offer personal suggestions.'
-                      : 'We need more usable recorded activity to offer a personal suggestion.'}</Text>
-                  )}
-                </View>
+                <RecommendationList key={`${startDate}:${endDate}`} result={data?.recommendations} onOpen={onOpenEvidence} />
 
                 {summary.status !== 'empty' && (
                   <View style={s.section}>
@@ -396,22 +396,13 @@ export default function BehaviourSummaryScreen({
                   </View>
                 </View>
 
-                {top && (
-                  <View style={s.smallStep}>
-                    <IconTile name="history" />
-                    <View style={s.flex}>
-                      <Text accessibilityRole="header" style={s.cardTitle}>One small step</Text>
-                      <Text style={s.body}>{top.smallStep}</Text>
-                    </View>
-                  </View>
-                )}
-
                 <Disclosure title="Why am I seeing this?">
                   {summary.evidence.map(line => <Text key={line} style={s.body}>{line}</Text>)}
                 </Disclosure>
               </>
             )}
 
+            <GeneralGuidance />
             <Pressable accessibilityRole="button" onPress={onClose}
               style={({pressed}) => [s.detailsButton, pressed && s.pressed]}>
               <Text style={s.entryTitle}>Explore detailed analytics</Text>
@@ -455,16 +446,17 @@ const sBase = StyleSheet.create({
   scopeName: {flex: 1, color: forest, fontWeight: '700', fontSize: 14},
   appIcon: {width: 26, height: 26, borderRadius: 7},
   period: {
-    backgroundColor: colors.primaryLight, color: forest, paddingVertical: 4,
-    paddingHorizontal: 10, borderRadius: 9, fontWeight: '700', fontSize: 12,
+    flex: 1, minHeight: 44, borderRadius: 12, justifyContent: 'center', alignItems: 'center',
+    backgroundColor: white, borderColor: colors.border, borderWidth: 1, paddingHorizontal: 6,
   },
+  activePeriod: {backgroundColor: colors.primaryLight, borderColor: forest},
+  periodText: {color: forest, fontWeight: '700', fontSize: 12},
   dateRange: {paddingHorizontal: 17, paddingTop: 4, paddingBottom: 8, color: muted, fontSize: 12},
   content: {paddingHorizontal: 16, paddingTop: 2, paddingBottom: 22, gap: 17},
   hero: {backgroundColor: plum, borderRadius: 23, padding: 15, gap: 4, elevation: 2},
   heroTop: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8},
   eyebrow: {flexShrink: 1, color: lavender, fontSize: 12, fontWeight: '700', letterSpacing: 0.5},
   heroValue: {fontSize: 33, fontWeight: '800', color: white},
-  heroTitle: {fontSize: 18, fontWeight: '800', color: white},
   heroCopy: {color: '#F1EBFF', fontSize: 13, lineHeight: 18},
   heroComparison: {alignSelf: 'flex-start', color: lavender, fontSize: 12, fontWeight: '700', marginTop: 3},
   chart: {marginTop: 5, backgroundColor: '#3D315C', borderRadius: 14, padding: 8},
@@ -500,7 +492,6 @@ const sBase = StyleSheet.create({
   comparisonTrack: {height: 7, borderRadius: 5, backgroundColor: '#EEEAF6'},
   comparisonFill: {height: 7, borderRadius: 5, backgroundColor: '#8F7AB9'},
   comparisonCurrent: {backgroundColor: '#0D776B'},
-  smallStep: {flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 16, backgroundColor: colors.primaryLight},
   notice: {backgroundColor: '#EDF3EF', padding: 12, borderRadius: 14, gap: 6},
   retry: {alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center', paddingRight: 12},
   link: {color: forest, fontSize: 14, fontWeight: '700'},
