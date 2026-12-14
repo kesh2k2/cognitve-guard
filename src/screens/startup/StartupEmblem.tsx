@@ -9,7 +9,7 @@ import Svg, {
   Stop,
 } from 'react-native-svg';
 
-import colors from '../../theme/colors';
+import {useUiTheme} from '../../theme/ThemeProvider';
 
 type Props = {
   welcome: boolean;
@@ -32,6 +32,7 @@ export function StartupEmblem({welcome, blend}: Props) {
 }
 
 function EmblemIcon({welcome}: {welcome: boolean}) {
+  const ui = useUiTheme();
   return (
     <Svg width={112} height={112} viewBox="0 0 100 100">
       <Defs>
@@ -41,8 +42,8 @@ function EmblemIcon({welcome}: {welcome: boolean}) {
           y1="0%"
           x2="100%"
           y2="100%">
-          <Stop offset="0%" stopColor="#F0FAF4" />
-          <Stop offset="100%" stopColor="#D9EFE2" />
+          <Stop offset="0%" stopColor={ui.surface} />
+          <Stop offset="100%" stopColor={ui.primaryLight} />
         </LinearGradient>
 
         <LinearGradient
@@ -51,7 +52,7 @@ function EmblemIcon({welcome}: {welcome: boolean}) {
           y1="0%"
           x2="100%"
           y2="100%">
-          <Stop offset="0%" stopColor="#38A169" />
+          <Stop offset="0%" stopColor="#268854" />
           <Stop offset="100%" stopColor="#145C38" />
         </LinearGradient>
       </Defs>
@@ -68,7 +69,7 @@ function EmblemIcon({welcome}: {welcome: boolean}) {
         cy={50}
         r={47}
         fill="none"
-        stroke="#CDE8D8"
+        stroke={ui.border}
         strokeWidth={1}
       />
 
@@ -79,7 +80,7 @@ function EmblemIcon({welcome}: {welcome: boolean}) {
             cy={50}
             r={36}
             fill="none"
-            stroke="#8CCFA7"
+            stroke={ui.paint("#8CCFA7", 'graphic')}
             strokeWidth={1.2}
             strokeDasharray="4 5"
             strokeLinecap="round"
@@ -102,7 +103,7 @@ function EmblemIcon({welcome}: {welcome: boolean}) {
                L58 49
                H77"
             fill="none"
-            stroke="#FFFFFF"
+            stroke={ui.paint("#FFFFFF", 'graphic')}
             strokeWidth={2.5}
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -121,19 +122,13 @@ function EmblemIcon({welcome}: {welcome: boolean}) {
             fill="url(#emblemGreen)"
           />
 
-          <Path
-            d="M36 49L46 59L65 39"
-            fill="none"
-            stroke="#FFFFFF"
-            strokeWidth={5}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
+          <Path d="M49 60 C36 60 32 52 31 43 C42 44 50 51 50 58 C51 46 58 38 69 36 C68 48 62 55 53 57 C51 61 51 66 51 71 L48 71 C48 66 48 64 49 60 Z"
+            fill="#E9FAEF" />
 
           <Path
             d="M30 32L50 23L70 32"
             fill="none"
-            stroke="#FFFFFF"
+            stroke={ui.paint("#FFFFFF", 'graphic')}
             strokeOpacity={0.18}
             strokeWidth={1.5}
             strokeLinecap="round"
@@ -145,13 +140,14 @@ function EmblemIcon({welcome}: {welcome: boolean}) {
 }
 
 export function StartupReadyIcon() {
+  const ui = useUiTheme();
   return (
     <Svg width={20} height={20} viewBox="0 0 20 20">
       <Circle
         cx={10}
         cy={10}
         r={9}
-        fill="#E4F3E9"
+        fill={ui.selected}
       />
 
       <Circle
@@ -159,14 +155,14 @@ export function StartupReadyIcon() {
         cy={10}
         r={8}
         fill="none"
-        stroke={colors.primary}
+        stroke={ui.primary}
         strokeWidth={1.3}
       />
 
       <Path
         d="M6 10L8.7 12.7L14 7.3"
         fill="none"
-        stroke={colors.primary}
+        stroke={ui.primary}
         strokeWidth={1.8}
         strokeLinecap="round"
         strokeLinejoin="round"

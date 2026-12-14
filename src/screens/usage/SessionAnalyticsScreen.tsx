@@ -32,6 +32,7 @@ import type {
 import SessionIntelligence from './SessionIntelligence';
 
 import colors from '../../theme/colors';
+import {useThemedStyles, useUiTheme} from '../../theme/ThemeProvider';
 
 type Props = NativeStackScreenProps<
   RootStackParamList,
@@ -44,6 +45,8 @@ function SessionAnalyticsScreen({
   route,
   navigation,
 }: Props) {
+  const styles = useThemedStyles(stylesBase);
+  const ui = useUiTheme();
   const insets = useSafeAreaInsets();
 
   const {
@@ -125,7 +128,7 @@ function SessionAnalyticsScreen({
         <View style={styles.headerContent}>
 
           <Text style={styles.headerTitle}>
-            Session Intelligence
+            App Visits
           </Text>
 
           <Text style={styles.headerSubtitle}>
@@ -143,8 +146,8 @@ function SessionAnalyticsScreen({
           <RefreshControl
             refreshing={refreshing}
             onRefresh={handleRefresh}
-            tintColor={green}
-            colors={[green]}
+            tintColor={ui.paint(green, 'accent')}
+            colors={[ui.paint(green, 'accent')]}
           />
         }>
 
@@ -253,7 +256,7 @@ function SessionAnalyticsScreen({
 
                 <Path
                   d="M5 5v14"
-                  stroke="#B8DFCA"
+                  stroke={ui.paint("#B8DFCA", 'graphic')}
                   strokeWidth={1.7}
                   strokeLinecap="round"
                   fill="none"
@@ -265,13 +268,13 @@ function SessionAnalyticsScreen({
                     cx={5}
                     cy={y}
                     r={2}
-                    fill="#B8DFCA"
+                    fill={ui.paint("#B8DFCA", 'graphic')}
                   />
                 ))}
 
                 <Path
                   d="M10 5h10M10 12h7M10 19h10"
-                  stroke="#B8DFCA"
+                  stroke={ui.paint("#B8DFCA", 'graphic')}
                   strokeWidth={1.7}
                   strokeLinecap="round"
                   fill="none"
@@ -301,7 +304,7 @@ function SessionAnalyticsScreen({
 
               <Path
                 d="M9 18l6-6-6-6"
-                stroke="#B8DFCA"
+                stroke={ui.paint("#B8DFCA", 'graphic')}
                 strokeWidth={2}
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -325,14 +328,14 @@ function SessionAnalyticsScreen({
                 cx={12}
                 cy={12}
                 r={9}
-                stroke="#B8DFCA"
+                stroke={ui.paint("#B8DFCA", 'graphic')}
                 strokeWidth={1.7}
                 fill="none"
               />
 
               <Path
                 d="M12 7v5l3 2"
-                stroke="#B8DFCA"
+                stroke={ui.paint("#B8DFCA", 'graphic')}
                 strokeWidth={1.7}
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -391,7 +394,7 @@ function SessionAnalyticsScreen({
   );
 }
 
-const styles = StyleSheet.create({
+const stylesBase = StyleSheet.create({
 
   root: {
     flex: 1,

@@ -15,6 +15,7 @@ export type UsageSnapshotRequest = {
   endDate: string;
   packageName?: string;
   comparisons?: readonly UsageComparisonPeriod[];
+  includeSource?: boolean;
 };
 
 export type UsageSnapshotApplication = {
@@ -24,6 +25,14 @@ export type UsageSnapshotApplication = {
   provisionalMs: number;
   legacyMs: number;
   recordedMs: number;
+};
+
+export type UsageSnapshotDay = {
+  date: string;
+  recordedMs: number | null;
+  completedMs: number | null;
+  legacyMs: number;
+  coverage: 'observed' | 'partial' | 'missing';
 };
 
 export type UsageIntelligenceSnapshot = {
@@ -46,18 +55,14 @@ export type UsageIntelligenceSnapshot = {
   recordedDays: number;
   applications: UsageSnapshotApplication[];
   mostUsedApplications: UsageSnapshotApplication[];
-  daily: {
-    date: string;
-    recordedMs: number | null;
-    completedMs: number | null;
-    legacyMs: number;
-    coverage: 'observed' | 'partial' | 'missing';
-  }[];
+  daily: UsageSnapshotDay[];
   recordedSessionCount: number;
   averageSessionDurationMs: number | null;
   longestSessionDurationMs: number | null;
   behaviour: {summary: BehaviourSummary; quality: BehaviourDataQuality} | null;
   comparisons: UsageComparison[];
+  /** Opt-in for consumers that apply additional reducers to the same local read. */
+  source?: UsageRangeSnapshot;
   provenance: {
     usesAndroidEvents: boolean;
     includesSavedSessions: boolean;
@@ -66,10 +71,15 @@ export type UsageIntelligenceSnapshot = {
 };
 
 export type UsageSnapshotResult = UsageIntelligenceSnapshot | {
-  status: 'unavailable' | 'stale';
+  status: 'unavailable';
   selectedRange: UsageSnapshotRequest;
   permission: 'denied' | 'revoked' | 'unknown';
-  reason: 'permission' | 'native-unavailable' | 'read-error' | 'lifecycle-changed' | 'invalid-range';
+  reason: 'permission' | 'native-unavailable' | 'read-error' | 'invalid-range';
+} | {
+  status: 'stale';
+  selectedRange: UsageSnapshotRequest;
+  permission: 'unknown';
+  reason: 'lifecycle-changed';
 };
 
 function parseDay(date: string): Date {
@@ -90,6 +100,44 @@ function elapsed(windows: UsageWindow[]): number {
   return duration;
 }
 
+export function summarizeUsageDays(
+  raw: UsageRangeSnapshot,
+  {startDate, endDate, packageName}: UsageSnapshotRequest,
+): {daily: UsageSnapshotDay[]; observedMs: number} {
+  const recordsByDay = new Map<string, {completedMs: number; legacyMs: number}>();
+  for (const row of raw.records ?? []) {
+    if (row.usageDate < startDate || row.usageDate > endDate ||
+        (packageName !== undefined && row.packageName !== packageName)) continue;
+    const day = recordsByDay.get(row.usageDate) ?? {completedMs: 0, legacyMs: 0};
+    if (row.source === 'legacy-aggregate') day.legacyMs += row.totalTimeInForeground;
+    else day.completedMs += row.totalTimeInForeground;
+    recordsByDay.set(row.usageDate, day);
+  }
+
+  const daily: UsageSnapshotDay[] = [];
+  let observedMs = 0;
+  let firstWindow = 0;
+  for (let day = shiftLocalDate(parseDay(startDate), 0); formatLocalDate(day) <= endDate; day = shiftLocalDate(day, 1)) {
+    const date = formatLocalDate(day);
+    const startOfDay = day.getTime();
+    const endOfDay = Math.min(raw.snapshotAtMs, shiftLocalDate(day, 1).getTime());
+    const duration = Math.max(0, endOfDay - startOfDay);
+    while (firstWindow < raw.observed.length && raw.observed[firstWindow].endMs <= startOfDay) firstWindow++;
+    let known = 0;
+    for (let index = firstWindow; index < raw.observed.length && raw.observed[index].startMs < endOfDay; index++) {
+      known += overlap(raw.observed[index], startOfDay, endOfDay);
+    }
+    observedMs += known;
+    const row = recordsByDay.get(date);
+    const coverage = known === 0 ? 'missing' : known >= duration ? 'observed' : 'partial';
+    const completedMs = row?.completedMs || (coverage === 'observed' ? 0 : null);
+    const legacyMs = row?.legacyMs ?? 0;
+    daily.push({date, coverage, completedMs, legacyMs,
+      recordedMs: legacyMs > 0 || completedMs !== null ? (completedMs ?? 0) + legacyMs : null});
+  }
+  return {daily, observedMs};
+}
+
 /** Build dashboard/report inputs from one canonical read and the existing behaviour reducer. */
 export function summarizeUsageSnapshot(
   raw: UsageRangeSnapshot,
@@ -106,7 +154,6 @@ export function summarizeUsageSnapshot(
   const dataset = prepareBehaviourDataset(raw.sessions, query);
   const summary = calculateBehaviourSummary(dataset);
   const applications = new Map<string, UsageSnapshotApplication>();
-  const recordsByDay = new Map<string, {completedMs: number; legacyMs: number}>();
   const appFor = (name: string) => {
     const item = applications.get(name) ?? {
       packageName: name, appName: null, completedMs: 0, provisionalMs: 0, legacyMs: 0, recordedMs: 0,
@@ -117,16 +164,9 @@ export function summarizeUsageSnapshot(
   for (const row of raw.records ?? []) {
     if (row.usageDate < startDate || row.usageDate > endDate ||
         (packageName !== undefined && row.packageName !== packageName)) continue;
-    const day = recordsByDay.get(row.usageDate) ?? {completedMs: 0, legacyMs: 0};
     const app = appFor(row.packageName);
     app.appName ??= row.appName;
-    if (row.source === 'legacy-aggregate') {
-      app.legacyMs += row.totalTimeInForeground;
-      day.legacyMs += row.totalTimeInForeground;
-    } else {
-      day.completedMs += row.totalTimeInForeground;
-    }
-    recordsByDay.set(row.usageDate, day);
+    if (row.source === 'legacy-aggregate') app.legacyMs += row.totalTimeInForeground;
   }
   for (const session of dataset.sessions) appFor(session.packageName).completedMs += session.durationMs;
 
@@ -135,21 +175,7 @@ export function summarizeUsageSnapshot(
     ? overlap(active, rangeStart.getTime(), end) : 0;
   if (active && provisionalUsageMs > 0) appFor(active.packageName).provisionalMs = provisionalUsageMs;
 
-  const daily: UsageIntelligenceSnapshot['daily'] = [];
-  let observedMs = 0;
-  for (let day = rangeStart; formatLocalDate(day) <= endDate; day = shiftLocalDate(day, 1)) {
-    const date = formatLocalDate(day);
-    const endOfDay = Math.min(end, shiftLocalDate(day, 1).getTime());
-    const duration = Math.max(0, endOfDay - day.getTime());
-    const known = raw.observed.reduce((sum, window) => sum + overlap(window, day.getTime(), endOfDay), 0);
-    observedMs += known;
-    const row = recordsByDay.get(date);
-    const coverage = known === 0 ? 'missing' : known >= duration ? 'observed' : 'partial';
-    const completedMs = row?.completedMs || (coverage === 'observed' ? 0 : null);
-    const legacyMs = row?.legacyMs ?? 0;
-    daily.push({date, coverage, completedMs, legacyMs,
-      recordedMs: legacyMs > 0 || completedMs !== null ? (completedMs ?? 0) + legacyMs : null});
-  }
+  const {daily, observedMs} = summarizeUsageDays(raw, request);
   const allApps = Array.from(applications.values(), app => ({...app, recordedMs: app.completedMs + app.legacyMs}))
     .sort((a, b) => (b.recordedMs + b.provisionalMs) - (a.recordedMs + a.provisionalMs));
   const complete = selectedMs > 0 && observedMs >= selectedMs;
@@ -183,6 +209,7 @@ export function summarizeUsageSnapshot(
     longestSessionDurationMs: summary.hasRecordedSessions ? summary.longestSessionDurationMs : null,
     behaviour: hasCompletedData ? {summary, quality: dataset.quality} : null,
     comparisons,
+    ...(request.includeSource && {source: raw}),
     provenance: {
       usesAndroidEvents: selectedSources.some(row => row.source === 'usage-events') || provisionalUsageMs > 0,
       includesSavedSessions: selectedSources.some(row => row.source === 'saved-sessions'),
@@ -218,7 +245,7 @@ export function getUsageIntelligenceSnapshot(request: UsageSnapshotRequest): Pro
   const comparisons = Array.from(new Set(request.comparisons)).sort();
   const selectedRange = {...request, comparisons};
   const key = JSON.stringify([getUsageSnapshotGeneration(), request.startDate, request.endDate,
-    request.packageName, comparisons]);
+    request.packageName, comparisons, request.includeSource === true]);
   const pending = summaries.get(key);
   if (pending) return pending;
   const from = comparisons.reduce((earliest, period) => {

@@ -37,6 +37,7 @@ import {
 
 import colors from '../../theme/colors';
 import typography from '../../theme/typography';
+import {useThemedStyles, useUiTheme} from '../../theme/ThemeProvider';
 
 /* ----------------------------------------
    Startup types
@@ -190,6 +191,7 @@ function runTransition(
 ---------------------------------------- */
 
 function StartupBackground() {
+  const ui = useUiTheme();
   return (
     <View
       pointerEvents="none"
@@ -212,17 +214,17 @@ function StartupBackground() {
 
             <Stop
               offset="0%"
-              stopColor="#F8FBF9"
+              stopColor={ui.background}
             />
 
             <Stop
               offset="48%"
-              stopColor="#F1F8F4"
+              stopColor={ui.surface}
             />
 
             <Stop
               offset="100%"
-              stopColor="#E5F3EA"
+              stopColor={ui.primaryLight}
             />
           </LinearGradient>
         </Defs>
@@ -237,7 +239,7 @@ function StartupBackground() {
           cx={370}
           cy={60}
           r={155}
-          fill="#DDEFE4"
+          fill={ui.primaryLight}
           opacity={0.55}
         />
 
@@ -246,7 +248,7 @@ function StartupBackground() {
           cy={60}
           r={195}
           fill="none"
-          stroke="#D3EBDD"
+          stroke={ui.border}
           strokeWidth={1}
         />
 
@@ -254,7 +256,7 @@ function StartupBackground() {
           cx={-35}
           cy={745}
           r={175}
-          fill="#D8EEE1"
+          fill={ui.primaryLight}
           opacity={0.55}
         />
 
@@ -263,7 +265,7 @@ function StartupBackground() {
           cy={745}
           r={215}
           fill="none"
-          stroke="#CDE7D8"
+          stroke={ui.border}
           strokeWidth={1}
         />
       </Svg>
@@ -282,6 +284,8 @@ export default function StartupScreen({
   onFinished,
   onRetry,
 }: Props) {
+  const styles = useThemedStyles(stylesBase);
+  const ui = useUiTheme();
 
   const reducedMotion = useStartupReduceMotion();
 
@@ -597,7 +601,7 @@ export default function StartupScreen({
       ]}
       accessibilityViewIsModal>
 
-      <StatusBar barStyle="dark-content" />
+      <StatusBar barStyle={ui.dark ? 'light-content' : 'dark-content'} />
 
       <Animated.View
         pointerEvents="none"
@@ -791,7 +795,7 @@ export default function StartupScreen({
    Styles
 ---------------------------------------- */
 
-const styles = StyleSheet.create({
+const stylesBase = StyleSheet.create({
 
   overlay: {
     ...StyleSheet.absoluteFill,

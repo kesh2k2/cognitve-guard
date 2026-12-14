@@ -349,6 +349,22 @@ const calculateDailyAnalytics = (
   return Array.from(dailyMap.values());
 };
 
+/** Visit the local clock hours crossed by a half-open time interval. */
+export function visitLocalHours(
+  startMs: number,
+  endMs: number,
+  visit: (hour: number, durationMs: number) => void,
+): void {
+  for (let cursor = startMs; cursor < endMs;) {
+    const current = new Date(cursor);
+    const elapsedWithinHour = current.getMinutes() * MINUTE_MS +
+      current.getSeconds() * 1000 + current.getMilliseconds();
+    const segmentEnd = Math.min(endMs, cursor + 60 * MINUTE_MS - elapsedWithinHour);
+    visit(current.getHours(), segmentEnd - cursor);
+    cursor = segmentEnd;
+  }
+}
+
 /**
  * Split recorded durations into 24 hourly buckets.
  *
@@ -368,44 +384,14 @@ const calculateHourlyAnalytics = (
   );
 
   for (const session of sessions) {
-    let cursor = session.startTimestamp;
-
     const visitedHours = new Set<number>();
-
-    while (cursor < session.endTimestamp) {
-      const current = new Date(cursor);
-
-      const hour = current.getHours();
-
-      const elapsedWithinHour =
-        current.getMinutes() * MINUTE_MS +
-        current.getSeconds() * 1000 +
-        current.getMilliseconds();
-
-      const nextHourTimestamp =
-        cursor +
-        (60 * MINUTE_MS - elapsedWithinHour);
-
-      const segmentEnd = Math.min(
-        session.endTimestamp,
-        nextHourTimestamp,
-      );
-
-      if (segmentEnd <= cursor) {
-        break;
-      }
-
-      hourly[hour].totalDurationMs +=
-        segmentEnd - cursor;
-
+    visitLocalHours(session.startTimestamp, session.endTimestamp, (hour, durationMs) => {
+      hourly[hour].totalDurationMs += durationMs;
       if (!visitedHours.has(hour)) {
         hourly[hour].sessionCount += 1;
-
         visitedHours.add(hour);
       }
-
-      cursor = segmentEnd;
-    }
+    });
   }
 
   return hourly;

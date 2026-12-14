@@ -54,6 +54,7 @@ import {
 } from '../../services/usage/hourlyAnalyticsService';
 
 import colors from '../../theme/colors';
+import {useThemedStyles, useUiTheme} from '../../theme/ThemeProvider';
 
 type Props = NativeStackScreenProps<
   RootStackParamList,
@@ -122,6 +123,8 @@ function NightTimeAnalyticsScreen({
   route,
   navigation,
 }: Props) {
+  const styles = useThemedStyles(stylesBase);
+  const ui = useUiTheme();
   const insets = useSafeAreaInsets();
 
   const {
@@ -245,7 +248,7 @@ function NightTimeAnalyticsScreen({
         <View style={styles.headerContent}>
 
           <Text style={styles.headerTitle}>
-            Night-time Intelligence
+            Night-time Habits
           </Text>
 
           <Text style={styles.subtitle}>
@@ -263,8 +266,8 @@ function NightTimeAnalyticsScreen({
           <RefreshControl
             refreshing={refreshing}
             onRefresh={handleRefresh}
-            tintColor={GREEN}
-            colors={[GREEN]}
+            tintColor={ui.paint(GREEN, 'accent')}
+            colors={[ui.paint(GREEN, 'accent')]}
           />
         }>
 
@@ -366,7 +369,7 @@ function NightTimeAnalyticsScreen({
 
             <ActivityIndicator
               size="large"
-              color={GREEN}
+              color={ui.paint(GREEN, 'graphic')}
             />
 
             <Text style={styles.description}>
@@ -613,11 +616,11 @@ function NightTimeAnalyticsScreen({
                             {
                               height,
                               backgroundColor:
-                                isSelected
+                                ui.paint(isSelected
                                   ? GREEN
                                   : item.durationMs > 0
                                     ? '#80B99A'
-                                    : '#DCE4DF',
+                                    : '#DCE4DF', 'surface'),
                             },
                           ]}
                         />
@@ -798,7 +801,7 @@ function NightTimeAnalyticsScreen({
   );
 }
 
-const styles = StyleSheet.create({
+const stylesBase = StyleSheet.create({
 
   root: {
     flex: 1,

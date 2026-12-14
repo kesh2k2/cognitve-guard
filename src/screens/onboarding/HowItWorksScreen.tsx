@@ -11,6 +11,8 @@ import {
 
 import colors from '../../theme/colors';
 import typography from '../../theme/typography';
+import {useThemedStyles} from '../../theme/ThemeProvider';
+import {useReducedMotion} from '../../components/motion';
 
 type HowItWorksScreenProps = {
   navigation: {
@@ -20,11 +22,18 @@ type HowItWorksScreenProps = {
 };
 
 function HowItWorksScreen({navigation}: HowItWorksScreenProps) {
+  const styles = useThemedStyles(stylesBase);
+  const reduceMotion = useReducedMotion();
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(25)).current;
 
   useEffect(() => {
-    Animated.parallel([
+    if (reduceMotion) {
+      fadeAnim.setValue(1);
+      slideAnim.setValue(0);
+      return;
+    }
+    const transition = Animated.parallel([
       Animated.timing(fadeAnim, {
         toValue: 1,
         duration: 600,
@@ -38,8 +47,10 @@ function HowItWorksScreen({navigation}: HowItWorksScreenProps) {
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
-    ]).start();
-  }, [fadeAnim, slideAnim]);
+    ]);
+    transition.start();
+    return () => transition.stop();
+  }, [fadeAnim, slideAnim, reduceMotion]);
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -206,7 +217,7 @@ function HowItWorksScreen({navigation}: HowItWorksScreenProps) {
   );
 }
 
-const styles = StyleSheet.create({
+const stylesBase = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: colors.background,

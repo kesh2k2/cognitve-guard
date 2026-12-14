@@ -1,3 +1,5 @@
+import type { NavigatorScreenParams } from '@react-navigation/native';
+import type { SwitchingPeriod } from '../services/behaviour/switchingAnalytics';
 
 export type AppAnalyticsParams = {
   packageName: string;
@@ -6,39 +8,59 @@ export type AppAnalyticsParams = {
   initialPeriod?: 'today' | 'week' | 'month';
 };
 
-export type DetailedAnalyticsParams =
-  AppAnalyticsParams & {
-    startDate: string;
-    endDate: string;
-    period: 'today' | 'week' | 'month';
-  };
+export type DetailedAnalyticsParams = AppAnalyticsParams & {
+  startDate: string;
+  endDate: string;
+  period: 'today' | 'week' | 'month';
+};
 
-export type BehaviourIntelligenceParams =
-  | {
-      scope: 'overall';
-      period?: 'today' | 'week' | 'month';
-    }
-  | (AppAnalyticsParams & {
-      scope: 'application';
-      period?: 'today' | 'week' | 'month';
-    });
+export type BehaviourPattern =
+  | 'fragmentation'
+  | 'reopening'
+  | 'checking'
+  | 'switching'
+  | 'continuous';
+export type AppUsageFeature =
+  | 'app'
+  | 'visits'
+  | 'hourly'
+  | 'night'
+  | 'timeline'
+  | 'heatmap';
+
+export type BehaviourIntelligenceParams = (
+  | { scope: 'overall' }
+  | (AppAnalyticsParams & { scope: 'application' })
+) & {
+  period?: 'today' | 'week' | 'month';
+  openSummary?: boolean;
+  section?: BehaviourPattern | 'baseline';
+};
 
 export type RootStackParamList = {
   Auth: undefined;
-  Main: undefined;
+  Main: NavigatorScreenParams<MainTabParamList> | undefined;
 
-  AppAnalytics: AppAnalyticsParams;
+  AppAnalytics: AppAnalyticsParams & {
+    selectedPeriod?: AppAnalyticsParams['initialPeriod'];
+  };
 
   SessionAnalytics: DetailedAnalyticsParams;
 
-  HourlyAnalytics: DetailedAnalyticsParams;
+  HourlyAnalytics: DetailedAnalyticsParams & { showHeatmap?: boolean };
 
   NightTimeAnalytics: DetailedAnalyticsParams;
 
-  UsageHistoryAnalytics: DetailedAnalyticsParams;
+  UsageHistoryAnalytics: DetailedAnalyticsParams & {
+    selectedPeriod?: DetailedAnalyticsParams['period'];
+  };
 
   SessionTimeline: DetailedAnalyticsParams;
   BehaviourIntelligence: BehaviourIntelligenceParams;
+  AppSwitchingPatterns: { period?: SwitchingPeriod } | undefined;
+  MyProfile: { edit?: boolean } | undefined;
+  Settings: undefined;
+  AppearanceThemes: undefined;
 
   ContentConsent: undefined;
 };
@@ -52,7 +74,9 @@ export type AuthStackParamList = {
 
 export type MainTabParamList = {
   Dashboard: undefined;
-  Usage: undefined;
+  Usage:
+    | { period?: 'Today' | 'Week' | 'Month'; appFeature?: AppUsageFeature }
+    | undefined;
   Risk: undefined;
   Habits: undefined;
   Privacy: undefined;

@@ -12,6 +12,8 @@ import {
 import colors from '../../theme/colors';
 import typography from '../../theme/typography';
 import {CognitiveGuardMark} from '../../components/branding/CognitiveGuardMark';
+import {useThemedStyles} from '../../theme/ThemeProvider';
+import {useReducedMotion} from '../../components/motion';
 
 type WelcomeScreenProps = {
   navigation: {
@@ -20,12 +22,20 @@ type WelcomeScreenProps = {
 };
 
 function WelcomeScreen({navigation}: WelcomeScreenProps) {
+  const styles = useThemedStyles(stylesBase);
+  const reduceMotion = useReducedMotion();
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(30)).current;
   const scaleAnim = useRef(new Animated.Value(0.92)).current;
 
   useEffect(() => {
-    Animated.parallel([
+    if (reduceMotion) {
+      fadeAnim.setValue(1);
+      slideAnim.setValue(0);
+      scaleAnim.setValue(1);
+      return;
+    }
+    const transition = Animated.parallel([
       Animated.timing(fadeAnim, {
         toValue: 1,
         duration: 700,
@@ -46,8 +56,10 @@ function WelcomeScreen({navigation}: WelcomeScreenProps) {
         tension: 45,
         useNativeDriver: true,
       }),
-    ]).start();
-  }, [fadeAnim, slideAnim, scaleAnim]);
+    ]);
+    transition.start();
+    return () => transition.stop();
+  }, [fadeAnim, slideAnim, scaleAnim, reduceMotion]);
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -147,7 +159,7 @@ function WelcomeScreen({navigation}: WelcomeScreenProps) {
   );
 }
 
-const styles = StyleSheet.create({
+const stylesBase = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: colors.background,

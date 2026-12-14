@@ -27,6 +27,8 @@ import {
 } from '../../services/usage/hourlyAnalyticsService';
 
 import colors from '../../theme/colors';
+import {useThemedStyles, useUiTheme} from '../../theme/ThemeProvider';
+import {mix} from '../../theme/appearance';
 
 type Props = {
   analytics: SessionAnalytics;
@@ -53,17 +55,13 @@ const HEATMAP_COLORS = [
   '#145C3C',
 ];
 
-function getCellColor(
-  intensity: number,
-): string {
+function intensityIndex(intensity: number): number {
   const normalized = Math.max(
     0,
     Math.min(1, intensity),
   );
 
-  return HEATMAP_COLORS[
-    Math.ceil(normalized * 4)
-  ];
+  return Math.ceil(normalized * 4);
 }
 
 function formatDisplayDate(
@@ -82,6 +80,11 @@ function formatDisplayDate(
 export default function InteractiveHourlyHeatmap({
   analytics,
 }: Props) {
+  const s = useThemedStyles(sBase);
+  const ui = useUiTheme();
+  const end = ui.palette === 'pastel' ? ui.category('blue').ink : ui.chartSeries;
+  const heat = HEATMAP_COLORS.map((_, index) =>
+    index === 0 ? ui.secondarySurface : mix(ui.surface, end, index / 4 * 0.92));
   const data = useMemo(
     () => calculateHourlyHeatmap(analytics),
     [analytics],
@@ -288,9 +291,7 @@ export default function InteractiveHourlyHeatmap({
                         s.cell,
                         {
                           backgroundColor:
-                            getCellColor(
-                              cell.intensity,
-                            ),
+                            heat[intensityIndex(cell.intensity)],
                           opacity: pressed
                             ? 0.65
                             : 1,
@@ -316,7 +317,7 @@ export default function InteractiveHourlyHeatmap({
           No record
         </Text>
 
-        {HEATMAP_COLORS.map(color => (
+        {heat.map(color => (
           <View
             key={color}
             style={[
@@ -336,7 +337,7 @@ export default function InteractiveHourlyHeatmap({
       <Text style={s.small}>
         Colours represent relative recorded
         usage within the selected date range.
-        Darker cells indicate longer usage.
+        Stronger colours indicate longer usage.
         * Today may be incomplete.
       </Text>
 
@@ -449,7 +450,7 @@ export default function InteractiveHourlyHeatmap({
   );
 }
 
-const s = StyleSheet.create({
+const sBase = StyleSheet.create({
   container: {
     gap: 14,
     paddingTop: 18,

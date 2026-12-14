@@ -24,6 +24,7 @@ import type {HistoricalImportChoice} from '../../services/usage/usageHistoryCont
 
 import colors from '../../theme/colors';
 import typography from '../../theme/typography';
+import {useThemedStyles, useUiTheme} from '../../theme/ThemeProvider';
 
 type PermissionIntroScreenProps = {
   navigation: {goBack: () => void};
@@ -40,6 +41,8 @@ function PermissionIntroScreen({
   navigation,
   onComplete,
 }: PermissionIntroScreenProps) {
+  const styles = useThemedStyles(stylesBase);
+  const ui = useUiTheme();
   const {permissions, refreshPermissions} = usePermissions();
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [historyChoice, setHistoryChoice] = useState<HistoricalImportChoice | null>(null);
@@ -94,7 +97,7 @@ function PermissionIntroScreen({
 
   return (
     <View style={styles.container}>
-      <StatusBar barStyle="dark-content" />
+      <StatusBar barStyle={ui.dark ? 'light-content' : 'dark-content'} />
 
       {/* Header */}
       <View style={styles.header}>
@@ -227,7 +230,7 @@ function PermissionIntroScreen({
             pressed && styles.pressed,
           ]}>
           {pending === 'continue' ? (
-            <ActivityIndicator size="small" color={colors.white} />
+            <ActivityIndicator size="small" color={ui.paint(colors.white, 'graphic')} />
           ) : (
             <>
               <Text style={styles.continueButtonText}>
@@ -270,6 +273,8 @@ function PermissionCard({
   disabled: boolean;
   onPress: () => void;
 }) {
+  const styles = useThemedStyles(stylesBase);
+  const ui = useUiTheme();
   return (
     <View style={styles.permissionCard}>
       <View style={styles.permissionIcon}>{icon}</View>
@@ -303,7 +308,7 @@ function PermissionCard({
           {loading ? (
             <ActivityIndicator
               size="small"
-              color={colors.primary}
+              color={ui.paint(colors.primary, 'graphic')}
             />
           ) : (
             <Text
@@ -332,6 +337,7 @@ function StatusBadge({
   granted: boolean;
   optional?: boolean;
 }) {
+  const styles = useThemedStyles(stylesBase);
   if (granted) {
     return (
       <View style={styles.statusGranted}>
@@ -359,6 +365,7 @@ function StatusBadge({
 ========================================================= */
 
 function ShieldIcon() {
+  const styles = useThemedStyles(stylesBase);
   return (
     <View style={styles.shieldIcon}>
       <View style={styles.shieldTop} />
@@ -375,6 +382,7 @@ function ShieldIcon() {
 }
 
 function ClockIcon() {
+  const styles = useThemedStyles(stylesBase);
   return (
     <View style={styles.clockIcon}>
       <View style={styles.clockHandVertical} />
@@ -384,6 +392,7 @@ function ClockIcon() {
 }
 
 function BellIcon() {
+  const styles = useThemedStyles(stylesBase);
   return (
     <View style={styles.bellIcon}>
       <View style={styles.bellBody} />
@@ -394,6 +403,7 @@ function BellIcon() {
 }
 
 function AccessibilityIcon() {
+  const styles = useThemedStyles(stylesBase);
   return (
     <View style={styles.accessibilityIcon}>
       <View style={styles.accessibilityHead} />
@@ -410,6 +420,7 @@ function AccessibilityIcon() {
 }
 
 function MonitorIcon() {
+  const styles = useThemedStyles(stylesBase);
   return (
     <View style={styles.monitorIcon}>
       <View style={styles.monitorScreen} />
@@ -420,6 +431,7 @@ function MonitorIcon() {
 }
 
 function LockIcon() {
+  const styles = useThemedStyles(stylesBase);
   return (
     <View style={styles.lockIcon}>
       <View style={styles.lockShackle} />
@@ -430,6 +442,7 @@ function LockIcon() {
 }
 
 function CheckIcon({small = false}: {small?: boolean}) {
+  const styles = useThemedStyles(stylesBase);
   return (
     <View
       style={[
@@ -453,7 +466,7 @@ function CheckIcon({small = false}: {small?: boolean}) {
   );
 }
 
-const styles = StyleSheet.create({
+const stylesBase = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.background,

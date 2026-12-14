@@ -1,7 +1,17 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { NativeModules, StatusBar, StyleSheet, View } from 'react-native';
 
-import { NavigationContainer } from '@react-navigation/native';
+import {
+  DarkTheme,
+  DefaultTheme,
+  NavigationContainer,
+} from '@react-navigation/native';
 
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { CONTENT_INTELLIGENCE_VISIBLE } from '../config/featureFlags';
@@ -23,6 +33,17 @@ import SessionTimelineScreen from '../screens/usage/SessionTimelineScreen';
 import BehaviourIntelligenceScreen from '../screens/usage/BehaviourIntelligenceScreen';
 import ContentConsentScreen from '../screens/content/ContentConsentScreen';
 import UsageAccessGate from '../screens/usage/UsageAccessGate';
+import SwitchingScreen from '../screens/switching/SwitchingScreen';
+import SettingsScreen from '../screens/settings/SettingsScreen';
+import ProfileScreen from '../screens/settings/ProfileScreen';
+import AppearanceScreen from '../screens/settings/AppearanceScreen';
+import {
+  ThemeAreaProvider,
+  ThemeProvider,
+  useUiTheme,
+} from '../theme/ThemeProvider';
+import { MotionProvider, useReducedMotion } from '../components/motion';
+import { PreferencesProvider } from '../services/preferences/PreferencesProvider';
 import {
   PermissionProvider,
   usePermissions,
@@ -35,12 +56,16 @@ import {
 import type { OnboardingStep } from '../services/permissions/onboardingService';
 import StartupScreen from '../screens/startup/StartupScreen';
 import type { StartupStatus } from '../screens/startup/StartupScreen';
-import colors from '../theme/colors';
 
 import type { RootStackParamList } from './types';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
-const onboardingSteps: OnboardingStep[] = ['Welcome', 'HowItWorks', 'PrivacyFirst', 'PermissionIntro'];
+const onboardingSteps: OnboardingStep[] = [
+  'Welcome',
+  'HowItWorks',
+  'PrivacyFirst',
+  'PermissionIntro',
+];
 const STARTUP_TIMEOUT_MS = 8_000;
 
 type Destination = {
@@ -50,8 +75,8 @@ type Destination = {
 };
 
 const styles = StyleSheet.create({
-  root: {flex: 1, backgroundColor: colors.background},
-  navigator: {flex: 1},
+  root: { flex: 1 },
+  navigator: { flex: 1 },
 });
 
 function renderUsageAccess({
@@ -62,8 +87,14 @@ function renderUsageAccess({
   navigation: { goBack: () => void };
 }) {
   return (
-    <UsageAccessGate onGoBack={navigation.goBack}>{children}</UsageAccessGate>
+    <UsageArea>
+      <UsageAccessGate onGoBack={navigation.goBack}>{children}</UsageAccessGate>
+    </UsageArea>
   );
+}
+
+function UsageArea({ children }: React.PropsWithChildren) {
+  return <ThemeAreaProvider area="usage">{children}</ThemeAreaProvider>;
 }
 
 function ApplicationRoutes({
@@ -77,19 +108,54 @@ function ApplicationRoutes({
   onStateChange: () => void;
   onReady: () => void;
 }) {
+  const ui = useUiTheme('shared');
+  const reduceMotion = useReducedMotion();
+  const navTheme = useMemo(
+    () => ({
+      ...(ui.dark ? DarkTheme : DefaultTheme),
+      colors: {
+        primary: ui.primary,
+        background: ui.background,
+        card: ui.surface,
+        text: ui.text,
+        border: ui.border,
+        notification: ui.semantic.error,
+      },
+    }),
+    [ui],
+  );
   const onboardingComplete = destination.completed;
   const stepIndex = onboardingSteps.indexOf(destination.step);
-  const initialState = !onboardingComplete && stepIndex > 0
-    ? {routes: [{name: 'Auth', state: {
-      index: stepIndex,
-      routes: onboardingSteps.slice(0, stepIndex + 1).map(name => ({name})),
-    }}]}
-    : undefined;
+  const initialState =
+    !onboardingComplete && stepIndex > 0
+      ? {
+          routes: [
+            {
+              name: 'Auth',
+              state: {
+                index: stepIndex,
+                routes: onboardingSteps
+                  .slice(0, stepIndex + 1)
+                  .map(name => ({ name })),
+              },
+            },
+          ],
+        }
+      : undefined;
   return (
-    <NavigationContainer initialState={initialState} onStateChange={onStateChange} onReady={onReady}>
+    <NavigationContainer
+      theme={navTheme}
+      initialState={initialState}
+      onStateChange={onStateChange}
+      onReady={onReady}
+    >
       <Stack.Navigator
         initialRouteName={onboardingComplete ? 'Main' : 'Auth'}
-        screenOptions={{headerShown: false}}>
+        screenOptions={{
+          headerShown: false,
+          animation: reduceMotion ? 'none' : 'slide_from_right',
+        }}
+      >
         {!onboardingComplete ? (
           <Stack.Screen name="Auth">
             {() => <AuthNavigator onComplete={onComplete} />}
@@ -97,13 +163,23 @@ function ApplicationRoutes({
         ) : (
           <>
             <Stack.Screen name="Main" component={MainTabNavigator} />
+            <Stack.Screen
+              name="AppSwitchingPatterns"
+              component={SwitchingScreen}
+              layout={UsageArea}
+            />
+            <Stack.Screen name="MyProfile" component={ProfileScreen} />
+            <Stack.Screen name="Settings" component={SettingsScreen} />
+            <Stack.Screen
+              name="AppearanceThemes"
+              component={AppearanceScreen}
+            />
 
             <Stack.Group screenLayout={renderUsageAccess}>
               <Stack.Screen
                 name="AppAnalytics"
                 component={AppAnalyticsScreen}
                 options={{
-                  animation: 'slide_from_right',
                   gestureEnabled: true,
                 }}
               />
@@ -112,7 +188,6 @@ function ApplicationRoutes({
                 name="SessionAnalytics"
                 component={SessionAnalyticsScreen}
                 options={{
-                  animation: 'slide_from_right',
                   gestureEnabled: true,
                 }}
               />
@@ -121,7 +196,6 @@ function ApplicationRoutes({
                 name="HourlyAnalytics"
                 component={HourlyAnalyticsScreen}
                 options={{
-                  animation: 'slide_from_right',
                   gestureEnabled: true,
                 }}
               />
@@ -130,7 +204,6 @@ function ApplicationRoutes({
                 name="NightTimeAnalytics"
                 component={NightTimeAnalyticsScreen}
                 options={{
-                  animation: 'slide_from_right',
                   gestureEnabled: true,
                 }}
               />
@@ -139,7 +212,6 @@ function ApplicationRoutes({
                 name="UsageHistoryAnalytics"
                 component={UsageHistoryAnalyticsScreen}
                 options={{
-                  animation: 'slide_from_right',
                   gestureEnabled: true,
                 }}
               />
@@ -148,7 +220,6 @@ function ApplicationRoutes({
                 name="SessionTimeline"
                 component={SessionTimelineScreen}
                 options={{
-                  animation: 'slide_from_right',
                   gestureEnabled: true,
                 }}
               />
@@ -157,7 +228,6 @@ function ApplicationRoutes({
                 name="BehaviourIntelligence"
                 component={BehaviourIntelligenceScreen}
                 options={{
-                  animation: 'slide_from_right',
                   gestureEnabled: true,
                 }}
               />
@@ -168,7 +238,6 @@ function ApplicationRoutes({
                 name="ContentConsent"
                 component={ContentConsentScreen}
                 options={{
-                  animation: 'slide_from_right',
                   gestureEnabled: true,
                 }}
               />
@@ -181,9 +250,12 @@ function ApplicationRoutes({
 }
 
 function ApplicationStack() {
+  const ui = useUiTheme('shared');
   const { refreshPermissions } = usePermissions();
   const [destination, setDestination] = useState<Destination | null>(null);
-  const [startupMode, setStartupMode] = useState<'launch' | 'completion' | null>('launch');
+  const [startupMode, setStartupMode] = useState<
+    'launch' | 'completion' | null
+  >('launch');
   const [status, setStatus] = useState<StartupStatus>('checking');
   const [navigationReady, setNavigationReady] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -192,7 +264,9 @@ function ApplicationStack() {
 
   useEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; };
+    return () => {
+      mounted.current = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -207,18 +281,21 @@ function ApplicationStack() {
         const step = completed ? 'Welcome' : await getOnboardingStep();
         if (!isCurrent()) return;
         setStatus(completed ? 'returning' : 'opening-setup');
-        setDestination({completed, step, generation: current});
+        setDestination({ completed, step, generation: current });
       } catch {
         if (isCurrent()) setStatus('error');
       }
     }
     readSetup();
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, [attempt]);
 
   const startupFailed = status === 'error';
   // Mount onboarding after the overlay leaves so its own entrance stays visible.
-  const handoffReady = destination !== null && (!destination.completed || navigationReady);
+  const handoffReady =
+    destination !== null && (!destination.completed || navigationReady);
   useEffect(() => {
     if (startupMode === null || handoffReady || startupFailed) return;
     const timeout = setTimeout(() => {
@@ -245,7 +322,7 @@ function ApplicationStack() {
       setNavigationReady(false);
       setStatus('completed');
       setStartupMode('completion');
-      setDestination({completed: true, step: 'Welcome', generation: current});
+      setDestination({ completed: true, step: 'Welcome', generation: current });
     }
   }, []);
 
@@ -256,20 +333,24 @@ function ApplicationStack() {
   const startupVisible = startupMode !== null;
   const onboardingComplete = destination?.completed === true;
   return (
-    <View style={styles.root}>
+    <View style={[styles.root, { backgroundColor: ui.background }]}>
       {destination && (destination.completed || !startupVisible) && (
         <View
           style={styles.navigator}
           pointerEvents={startupVisible ? 'none' : 'auto'}
-          importantForAccessibility={startupVisible ? 'no-hide-descendants' : 'auto'}
-          accessibilityElementsHidden={startupVisible}>
+          importantForAccessibility={
+            startupVisible ? 'no-hide-descendants' : 'auto'
+          }
+          accessibilityElementsHidden={startupVisible}
+        >
           <ApplicationRoutes
             key={onboardingComplete ? 'main' : 'auth'}
             destination={destination}
             onComplete={finishOnboarding}
             onStateChange={refreshOnNavigation}
             onReady={() => {
-              if (generation.current === destination.generation) setNavigationReady(true);
+              if (generation.current === destination.generation)
+                setNavigationReady(true);
             }}
           />
         </View>
@@ -288,10 +369,32 @@ function ApplicationStack() {
   );
 }
 
+function AppChrome() {
+  const ui = useUiTheme('shared');
+  useEffect(() => {
+    NativeModules.AppSettingsModule?.setSystemBarAppearance?.(
+      ui.dark,
+      ui.background,
+    );
+  }, [ui.dark, ui.background]);
+  return (
+    <View style={[styles.root, { backgroundColor: ui.background }]}>
+      <StatusBar barStyle={ui.dark ? 'light-content' : 'dark-content'} />
+      <ApplicationStack />
+    </View>
+  );
+}
+
 function AppNavigator() {
   return (
     <PermissionProvider>
-      <ApplicationStack />
+      <PreferencesProvider>
+        <ThemeProvider>
+          <MotionProvider>
+            <AppChrome />
+          </MotionProvider>
+        </ThemeProvider>
+      </PreferencesProvider>
     </PermissionProvider>
   );
 }

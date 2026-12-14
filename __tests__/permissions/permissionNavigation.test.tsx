@@ -1,5 +1,5 @@
 import React from 'react';
-import { AccessibilityInfo, AppState, DeviceEventEmitter, Linking, NativeModules, Platform, Text } from 'react-native';
+import { AccessibilityInfo, Alert, AppState, DeviceEventEmitter, Dimensions, Linking, NativeModules, Platform, Text } from 'react-native';
 import type { AppStateStatus } from 'react-native';
 import { act, create } from 'react-test-renderer';
 import type { ReactTestRenderer } from 'react-test-renderer';
@@ -10,10 +10,15 @@ import AppNavigator from '../../src/navigation/AppNavigator';
 import type { RootStackParamList } from '../../src/navigation/types';
 import { CONTENT_CONSENT_VERSION } from '../../src/services/content/contentPrivacyService';
 import * as behaviourIntelligence from '../../src/services/behaviour/behaviourIntelligenceService';
+import {prepareBehaviourDataset} from '../../src/services/behaviour/behaviourDataService';
 import type { BehaviourIntelligenceResult } from '../../src/services/behaviour/behaviourTypes';
 import { getTodayUsageSnapshot } from '../../src/services/usage/usageService';
 import type { UsageSnapshot } from '../../src/services/usage/usageService';
 import * as appAnalytics from '../../src/services/usage/appAnalyticsService';
+import {defaultPreferences} from '../../src/services/preferences/localPreferences';
+import type {LocalPreferences} from '../../src/services/preferences/localPreferences';
+import {formatLocalDate} from '../../src/services/usage/usageHistoryService';
+import type {UsageRangeSnapshot} from '../../src/services/usage/usageRangeService';
 
 jest.mock('../../src/config/featureFlags', () => ({
   __esModule: true,
@@ -212,6 +217,168 @@ async function press(label: string) {
   });
 }
 
+async function pressTestId(testID: string) {
+  const button = screen!.root.findAllByProps({testID}).find(node => typeof node.props.onPress === 'function');
+  if (!button) throw new Error(`Control not found: ${testID}`);
+  await act(async () => { button.props.onPress(); });
+}
+
+function setSwitchingBridge(packages = ['app.alpha', 'app.beta', 'app.alpha', 'app.gamma', 'app.alpha', 'app.beta']) {
+  jest.setSystemTime(new Date(2026, 5, 18, 5));
+  let available = true;
+  const getUsageRangeSnapshot = jest.fn((startDate: string, endDate: string): UsageRangeSnapshot => {
+    const snapshotAtMs = Date.now();
+    const midnight = new Date(2026, 5, 18).getTime();
+    const rangeStartMs = new Date(`${startDate}T00:00:00`).getTime();
+    const sessions = available ? packages.map((packageName, index) => {
+      const startTimestamp = midnight + 3_600_000 + index * 90_000;
+      return {packageName, usageDate: formatLocalDate(new Date(startTimestamp)), startTimestamp,
+        endTimestamp: startTimestamp + 60_000, durationMs: 60_000, source: 'usage-events' as const};
+    }) : [];
+    return {startDate, endDate, localDate: endDate, localDayStartMs: midnight, timeZoneId: 'test',
+      snapshotAtMs, comparisonThroughMs: snapshotAtMs, rangeStartMs, rangeEndMs: snapshotAtMs,
+      collectionStartMs: 0, observed: [{startMs: rangeStartMs, endMs: snapshotAtMs}], sessions, provisional: null,
+      records: sessions.map(item => ({packageName: item.packageName, appName: item.packageName.split('.')[1],
+        usageDate: item.usageDate, totalTimeInForeground: item.durationMs, firstTimeStamp: item.startTimestamp,
+        lastTimeStamp: item.endTimestamp, source: item.source}))};
+  });
+  NativeModules.UsageStatsModule = {...usage, getUsageRangeSnapshot, getUsageAppMetadata: jest.fn().mockResolvedValue([])};
+  return {getUsageRangeSnapshot, removeRecords: () => {available = false;}};
+}
+
+test('Dashboard opens the connection map with coordinated node, pair, ranking and period selections', async () => {
+  const bridge = setSwitchingBridge();
+  appSettings.hasCompletedOnboarding.mockResolvedValue(true);
+  usage.hasUsageAccess.mockResolvedValue(true);
+  await launch();
+  expect(hasText('You moved between these two apps most often today.')).toBe(true);
+  await press('Explore Switching Map');
+  expect(testNavigationRef.getCurrentRoute()?.name).toBe('AppSwitchingPatterns');
+  expect(bridge.getUsageRangeSnapshot).toHaveBeenLastCalledWith('2026-06-18', '2026-06-18', true);
+  expect(hasText('Your App Connections')).toBe(true);
+  await pressTestId('map-node-app.alpha');
+  expect(hasText('Selected app')).toBe(true);
+  const pair = JSON.stringify(['app.alpha', 'app.beta']);
+  await pressTestId(`map-connection-${pair}`);
+  expect(hasText('Selected Pair')).toBe(true);
+  expect(hasText('Recorded Switch History')).toBe(true);
+  await act(async () => {jest.advanceTimersByTime(30_000);});
+  expect(hasText('Selected Pair')).toBe(true);
+  await press('Reset map selection');
+  expect(hasText('Selected Pair')).toBe(false);
+  await pressTestId(`ranked-pair-${pair}`);
+  expect(hasText('Selected Pair')).toBe(true);
+  await press('Switching period Week');
+  expect(bridge.getUsageRangeSnapshot).toHaveBeenLastCalledWith('2026-06-12', '2026-06-18', true);
+  expect(hasText('Switches by date')).toBe(true);
+  await press('Switching period Month');
+  expect(bridge.getUsageRangeSnapshot).toHaveBeenLastCalledWith('2026-05-20', '2026-06-18', true);
+  bridge.removeRecords();
+  await act(async () => DeviceEventEmitter.emit('CognitiveGuardUsageHistoryChanged'));
+  expect(hasText('Selected Pair')).toBe(false);
+  expect(hasText('No switches in this tracked period.')).toBe(true);
+  usage.hasUsageAccess.mockResolvedValue(false);
+  await act(async () => DeviceEventEmitter.emit('CognitiveGuardUsageAccessChanged'));
+  expect(hasText('Your App Connections')).toBe(false);
+  usage.hasUsageAccess.mockResolvedValue(true);
+  await act(async () => DeviceEventEmitter.emit('CognitiveGuardUsageAccessChanged'));
+  expect(bridge.getUsageRangeSnapshot).toHaveBeenLastCalledWith('2026-05-20', '2026-06-18', true);
+});
+
+test('Explore opens the same map and ranked controls reach pairs outside its bounded preview', async () => {
+  const measure = Dimensions.get.bind(Dimensions);
+  jest.spyOn(Dimensions, 'get').mockImplementation(key => key === 'window' ? {...measure(key), width: 360} : measure(key));
+  setSwitchingBridge(['app.a', 'app.b', 'app.a', 'app.c', 'app.a', 'app.d', 'app.a', 'app.e', 'app.a', 'app.f']);
+  const icon = 'data:image/png;base64,AAAA';
+  NativeModules.UsageStatsModule.getUsageAppMetadata.mockImplementation(async (ids: string[]) =>
+    ids.map(id => ({packageName: id, appName: id.slice(-1).toUpperCase(), appIcon: id === 'app.a' ? icon : null})));
+  appSettings.hasCompletedOnboarding.mockResolvedValue(true);
+  usage.hasUsageAccess.mockResolvedValue(true);
+  await launch();
+  await press('Habits and patterns');
+  await press('App Switching');
+  expect(testNavigationRef.getCurrentRoute()?.name).toBe('AppSwitchingPatterns');
+  expect(screen!.root.findAllByType(Text).some(node => String(node.props.children).includes('Find every pair in the ranked list.'))).toBe(true);
+  expect(screen!.root.findAll(node => node.props.source?.uri === icon).length).toBeGreaterThan(0);
+  const outside = JSON.stringify(['app.a', 'app.f']);
+  expect(screen!.root.findAllByProps({testID: `map-connection-${outside}`})).toHaveLength(0);
+  await pressTestId(`ranked-pair-${outside}`);
+  expect(hasText('The selected pair is outside the map preview. Its details are below.')).toBe(true);
+  expect(hasText('Selected Pair')).toBe(true);
+});
+
+test('profile trims, saves, updates greetings and reloads persisted values after a fresh launch', async () => {
+  jest.setSystemTime(new Date(2026, 5, 18, 9));
+  appSettings.hasCompletedOnboarding.mockResolvedValue(true);
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  let stored: LocalPreferences = {...defaultPreferences, version: '1.0'};
+  const saveLocalProfile = jest.fn(async (displayName, occupation, avatar) => {
+    stored = {...stored, displayName, occupation, avatar};
+    return true;
+  });
+  NativeModules.AppSettingsModule = {...appSettings, getLocalPreferences: async () => stored, saveLocalProfile};
+  await launch();
+  expect(hasText('Good morning!')).toBe(true);
+  await press('Open My Profile');
+  expect(testNavigationRef.getCurrentRoute()?.name).toBe('MyProfile');
+  await press('Edit profile');
+  const edit = async (accessibilityLabel: string, value: string) => {
+    const field = screen!.root.findAllByProps({accessibilityLabel}).find(node => typeof node.props.onChangeText === 'function')!;
+    await act(async () => field.props.onChangeText(value));
+  };
+  await edit('Display name', 'Discard me');
+  await press('Cancel');
+  await act(async () => alert.mock.calls.at(-1)?.[2]?.find(button => button.text === 'Discard changes')?.onPress?.());
+  expect(saveLocalProfile).not.toHaveBeenCalled();
+  await press('Edit profile');
+  await edit('Display name', '  Alex  ');
+  await edit('Occupation or role', '  Designer ');
+  await press('moon avatar');
+  await press('Save profile');
+  expect(saveLocalProfile).toHaveBeenCalledWith('Alex', 'Designer', 'moon');
+  await act(async () => testNavigationRef.goBack());
+  expect(hasText('Good morning, Alex!')).toBe(true);
+  await act(async () => screen?.unmount());
+  await launch();
+  expect(hasText('Good morning, Alex!')).toBe(true);
+  await press('Open My Profile');
+  await press('Edit profile');
+  await press('Reset optional details');
+  await press('Save profile');
+  expect(saveLocalProfile).toHaveBeenLastCalledWith('Alex', '', 'leaf');
+});
+
+test('settings are usable without usage access and history requires explicit confirmation', async () => {
+  setSwitchingBridge();
+  appSettings.hasCompletedOnboarding.mockResolvedValue(true);
+  const saveDurationPreferences = jest.fn().mockResolvedValue(true);
+  const getUsageHistoryControl = jest.fn().mockResolvedValue({importChoice: 'existing', collectionStartMs: 0});
+  const deleteLocalUsageHistory = jest.fn().mockResolvedValue({importChoice: 'from-now', collectionStartMs: Date.now()});
+  NativeModules.AppSettingsModule = {...appSettings, getLocalPreferences: async () => ({...defaultPreferences, version: '1.4'}), saveDurationPreferences};
+  NativeModules.UsageStatsModule = {...NativeModules.UsageStatsModule, getUsageHistoryControl, deleteLocalUsageHistory};
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  await launch();
+  await press('Open Settings');
+  expect(testNavigationRef.getCurrentRoute()?.name).toBe('Settings');
+  expect(hasText('Disabled')).toBe(true);
+  expect(hasText('Version 1.4')).toBe(true);
+  await press('Use words for durations');
+  expect(saveDurationPreferences).toHaveBeenCalledWith('words', true);
+  expect(screen!.root.findAllByType(Text).some(node => String(node.props.children).includes('1 hour 1 minute 12 seconds'))).toBe(true);
+  await press('Open Usage Access settings');
+  expect(Linking.sendIntent).toHaveBeenCalledWith('android.settings.USAGE_ACCESS_SETTINGS');
+  await press('Open privacy controls');
+  expect(testNavigationRef.getCurrentRoute()?.name).toBe('Privacy');
+  await press('Delete local usage history');
+  expect(deleteLocalUsageHistory).not.toHaveBeenCalled();
+  await act(async () => alert.mock.calls.at(-1)?.[2]?.find(button => button.text === 'Delete history')?.onPress?.());
+  expect(deleteLocalUsageHistory).toHaveBeenCalledTimes(1);
+  usage.hasUsageAccess.mockResolvedValue(true);
+  await act(async () => DeviceEventEmitter.emit('CognitiveGuardUsageAccessChanged'));
+  await press('Dashboard');
+  expect(hasText('6 minutes')).toBe(true);
+});
+
 async function visitPermissionIntro() {
   await press('Get Started');
   await press('Continue');
@@ -323,6 +490,64 @@ test('a cold start selects Dashboard and a warm foreground return preserves Usag
   expect(hasText('Welcome back!')).toBe(false);
   expect(appSettings.hasCompletedOnboarding).toHaveBeenCalledTimes(1);
   expect(appSettings.completeOnboarding).not.toHaveBeenCalled();
+});
+
+test('Dashboard Explore groups open activity, history, patterns and Your Digital Story', async () => {
+  appSettings.hasCompletedOnboarding.mockResolvedValue(true);
+  usage.hasUsageAccess.mockResolvedValue(true);
+  jest.spyOn(behaviourIntelligence, 'getBehaviourIntelligence').mockReturnValue(deferred<BehaviourIntelligenceResult>().promise);
+  await launch();
+
+  await press('History and comparisons');
+  await press('Usage History');
+  expect(testNavigationRef.getCurrentRoute()).toMatchObject({name: 'Usage', params: {period: 'Week'}});
+  expect(hasText('Usage History')).toBe(true);
+
+  await press('Dashboard');
+  await press('Apps and activity');
+  await press('Daily Activity');
+  expect(testNavigationRef.getCurrentRoute()).toMatchObject({name: 'Usage', params: {period: 'Today'}});
+  expect(hasText("Today's Usage")).toBe(true);
+
+  await press('Dashboard');
+  expect(testNavigationRef.getCurrentRoute()?.name).toBe('Dashboard');
+  await press('Habits and patterns');
+  await press('Repeated App Checking');
+  expect(testNavigationRef.getCurrentRoute()).toMatchObject({name: 'BehaviourIntelligence', params: {scope: 'overall', section: 'checking'}});
+  expect(behaviourIntelligence.getBehaviourIntelligence).toHaveBeenCalledWith(expect.objectContaining({
+    startDate: expect.any(String), endDate: expect.any(String), scope: 'overall',
+  }));
+  const [todayQuery] = jest.mocked(behaviourIntelligence.getBehaviourIntelligence).mock.calls.at(-1)!;
+  expect(todayQuery.startDate).toBe(todayQuery.endDate);
+  expect(hasText('Your Digital Story')).toBe(false);
+  await act(async () => testNavigationRef.goBack());
+
+  await press('History and comparisons');
+  await press('Your Digital Story');
+  expect(testNavigationRef.getCurrentRoute()).toMatchObject({name: 'BehaviourIntelligence', params: {openSummary: true}});
+  expect(hasText('Your Digital Story')).toBe(true);
+  expect(testUnhandledAction).not.toHaveBeenCalled();
+});
+
+test('Explore starts app-dependent analytics with a real app selection', async () => {
+  appSettings.hasCompletedOnboarding.mockResolvedValue(true);
+  usage.hasUsageAccess.mockResolvedValue(true);
+  jest.mocked(getTodayUsageSnapshot).mockResolvedValue({
+    ...observedUsage, appAttributedMs: 2_000, elapsedActiveMs: 2_000,
+    apps: [{packageName: 'com.fixture', appName: 'Fixture', totalTimeInForeground: 2_000, firstTimeStamp: 1_000, lastTimeStamp: 3_000}],
+  });
+  await launch();
+  await press('Apps and activity');
+  await press('Usage Heatmap');
+  expect(testNavigationRef.getCurrentRoute()).toMatchObject({name: 'Usage', params: {period: 'Today', appFeature: 'heatmap'}});
+  expect(hasText('Choose an app below. You can switch to Week or Month to find more apps.')).toBe(true);
+  await press('View analytics for Fixture');
+  expect(testNavigationRef.getCurrentRoute()).toMatchObject({
+    name: 'HourlyAnalytics', params: {packageName: 'com.fixture', period: 'today', showHeatmap: true},
+  });
+  const {startDate, endDate} = testNavigationRef.getCurrentRoute()!.params as {startDate: string; endDate: string};
+  expect(startDate).toBe(endDate);
+  expect(testUnhandledAction).not.toHaveBeenCalled();
 });
 
 test('the cold-start welcome uses the saved state and opens Dashboard while optional checks are pending', async () => {
@@ -612,12 +837,57 @@ test('App Intelligence refreshes the Today period without polling the covered Us
   await launch();
   await press('Usage');
   await press('View analytics for Fixture');
-  expect(hasText('App Intelligence')).toBe(true);
+  expect(hasText('App Usage Analytics')).toBe(true);
   expect(getAppAnalytics).toHaveBeenCalledWith(app.packageName, 'today');
   const usageCalls = jest.mocked(getTodayUsageSnapshot).mock.calls.length;
   await act(async () => { jest.advanceTimersByTime(5_000); });
   expect(getAppAnalytics).toHaveBeenCalledTimes(2);
   expect(getTodayUsageSnapshot).toHaveBeenCalledTimes(usageCalls);
+});
+
+test('explicit app periods and manual changes survive refresh and Usage Access restoration', async () => {
+  appSettings.hasCompletedOnboarding.mockResolvedValue(true);
+  usage.hasUsageAccess.mockResolvedValue(true);
+  const app = {packageName: 'com.fixture', appName: 'Fixture', initialPeriod: 'week' as const};
+  const request = jest.spyOn(appAnalytics, 'getAppAnalytics').mockImplementation(async (_, period) =>
+    appAnalytics.calculateAppAnalytics([], app.packageName, period, new Date(), 'observed'));
+  await launch();
+  await act(async () => testNavigationRef.navigate('AppAnalytics', app));
+  expect(request).toHaveBeenLastCalledWith(app.packageName, 'week');
+  const month = screen!.root.findAllByProps({testID: 'app-analytics-period-month'}).find(node => typeof node.props.onPress === 'function')!;
+  await act(async () => month.props.onPress());
+  expect(request).toHaveBeenLastCalledWith(app.packageName, 'month');
+  await act(async () => { jest.advanceTimersByTime(15_000); });
+  expect(request).toHaveBeenLastCalledWith(app.packageName, 'month');
+  await act(async () => { setAppState('background'); setAppState('active'); });
+  expect(request).toHaveBeenLastCalledWith(app.packageName, 'month');
+  usage.hasUsageAccess.mockResolvedValue(false);
+  await act(async () => { DeviceEventEmitter.emit('CognitiveGuardUsageAccessChanged'); });
+  expect(hasText('Usage Access required')).toBe(true);
+  usage.hasUsageAccess.mockResolvedValue(true);
+  await act(async () => { DeviceEventEmitter.emit('CognitiveGuardUsageAccessChanged'); });
+  expect(request).toHaveBeenLastCalledWith(app.packageName, 'month');
+  expect(testNavigationRef.getCurrentRoute()?.params).toMatchObject({initialPeriod: 'week', selectedPeriod: 'month'});
+});
+
+test('Behaviour Intelligence keeps its chosen period and an explicitly dismissed story through resume', async () => {
+  appSettings.hasCompletedOnboarding.mockResolvedValue(true);
+  usage.hasUsageAccess.mockResolvedValue(true);
+  const request = jest.spyOn(behaviourIntelligence, 'getBehaviourIntelligence')
+    .mockImplementation(async query => behaviourIntelligence.calculateBehaviourIntelligence(prepareBehaviourDataset([], query)));
+  await launch();
+  await act(async () => testNavigationRef.navigate('BehaviourIntelligence', {scope: 'overall', period: 'week', openSummary: true}));
+  expect(hasText('Your Digital Story')).toBe(true);
+  await press('Close summary');
+  const month = screen!.root.findAllByProps({testID: 'behaviour-period-month'}).find(node => typeof node.props.onPress === 'function')!;
+  await act(async () => month.props.onPress());
+  await act(async () => { setAppState('background'); setAppState('active'); });
+  expect(testNavigationRef.getCurrentRoute()?.params).toMatchObject({period: 'month', openSummary: false});
+  expect(hasText('Your Digital Story')).toBe(false);
+  const [query] = request.mock.calls.at(-1)!;
+  const [year, monthOfYear, dateOfMonth] = query.endDate.split('-').map(Number);
+  const daysBefore = (Date.UTC(year, monthOfYear - 1, dateOfMonth) - Date.parse(query.startDate)) / 86_400_000;
+  expect(daysBefore).toBe(29);
 });
 
 test('Usage Access revocation waits for neither optional permissions nor an older analytics response', async () => {

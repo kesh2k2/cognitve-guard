@@ -9,7 +9,9 @@
 
     <style name="AppLaunchTheme" parent="AppTheme">
         <item name="android:windowBackground">@drawable/cognitiveguard_startup_window</item>
-        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:navigationBarColor">@color/cognitiveguard_startup_background</item>
         <item name="android:statusBarColor">@color/cognitiveguard_startup_background</item>
     </style>
 

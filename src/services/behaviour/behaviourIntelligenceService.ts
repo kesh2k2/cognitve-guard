@@ -2,6 +2,7 @@
 import {
   getBehaviourDataset,
   calculateBehaviourSummary,
+  prepareBehaviourDataset,
 } from './behaviourDataService';
 
 import {
@@ -23,8 +24,12 @@ import {
 import {
   calculateDailyBehaviourMetrics,
   getPersonalBehaviourBaseline,
+  getBaselineQuery,
+  calculatePersonalBaseline,
   calculateBehaviourComparisons,
 } from './personalBaselineService';
+import {getUsageRangeSnapshot} from '../usage/usageRangeService';
+import {observationCheck} from '../usage/usageObservation';
 
 import {
   generateBehaviourInsights,
@@ -64,6 +69,8 @@ export const calculateBehaviourIntelligence = (
   personalBaseline:
     PersonalBehaviourBaseline | null = null,
   referenceTimestamp: number = Date.now(),
+  isObservedDay?: (date: string) => boolean,
+  isObservedTransition?: (startMs: number, endMs: number) => boolean,
 ): BehaviourIntelligenceResult => {
   /**
    * Validate the analysis reference time.
@@ -132,6 +139,7 @@ export const calculateBehaviourIntelligence = (
   const appSwitching =
     calculateAppSwitching(
       dataset,
+      isObservedTransition,
     );
 
   /**
@@ -151,6 +159,7 @@ export const calculateBehaviourIntelligence = (
   const dailyMetrics =
     calculateDailyBehaviourMetrics(
       dataset,
+      isObservedTransition,
     );
 
   /**
@@ -167,6 +176,8 @@ export const calculateBehaviourIntelligence = (
           dataset,
           personalBaseline,
           referenceTimestamp,
+          isObservedDay,
+          isObservedTransition,
         )
       : [];
 
@@ -257,6 +268,18 @@ export const getBehaviourIntelligence = async (
   const requestedQuery: BehaviourQuery = {
     ...query,
   };
+
+  if (query.scope === 'overall') {
+    const baselineQuery = getBaselineQuery(requestedQuery);
+    const raw = await getUsageRangeSnapshot(baselineQuery.startDate, query.endDate);
+    if (raw) {
+      const dataset = prepareBehaviourDataset(raw.sessions, requestedQuery);
+      const historical = prepareBehaviourDataset(raw.sessions, baselineQuery);
+      const observed = observationCheck(raw.observed);
+      const baseline = calculatePersonalBaseline(historical, raw.snapshotAtMs, undefined, observed);
+      return calculateBehaviourIntelligence(dataset, baseline, raw.snapshotAtMs, undefined, observed);
+    }
+  }
 
   /**
    * Retrieve the current dataset.

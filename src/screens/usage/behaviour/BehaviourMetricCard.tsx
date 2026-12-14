@@ -17,6 +17,8 @@ import Svg, {
   Path,
   Circle,
 } from 'react-native-svg';
+import {useThemedStyles, useUiTheme} from '../../../theme/ThemeProvider';
+import {useReducedMotion} from '../../../components/motion';
 
 /**
  * CognitiveGuard
@@ -200,6 +202,7 @@ function MetricIcon({
  * Expand/collapse indicator.
  */
 function Chevron() {
+  const ui = useUiTheme();
   return (
     <Svg
       width={19}
@@ -208,7 +211,7 @@ function Chevron() {
 
       <Path
         d="M6 9l6 6 6-6"
-        stroke={COLORS.muted}
+        stroke={ui.paint(COLORS.muted, 'graphic')}
         strokeWidth={1.8}
         strokeLinecap="round"
         strokeLinejoin="round"
@@ -223,6 +226,7 @@ function Chevron() {
  * Informational icon.
  */
 function InformationIcon() {
+  const ui = useUiTheme();
   return (
     <Svg
       width={18}
@@ -233,14 +237,14 @@ function InformationIcon() {
         cx={12}
         cy={12}
         r={9}
-        stroke={COLORS.green}
+        stroke={ui.paint(COLORS.green, 'graphic')}
         strokeWidth={1.6}
         fill="none"
       />
 
       <Path
         d="M12 11v5M12 7v.1"
-        stroke={COLORS.green}
+        stroke={ui.paint(COLORS.green, 'graphic')}
         strokeWidth={1.8}
         strokeLinecap="round"
         fill="none"
@@ -267,12 +271,15 @@ function BehaviourMetricCard({
   expanded,
   onToggle,
 }: BehaviourMetricCardProps) {
+  const s = useThemedStyles(sBase);
+  const ui = useUiTheme();
   const animation =
     useRef(
       new Animated.Value(
         expanded ? 1 : 0,
       ),
     ).current;
+  const reduceMotion = useReducedMotion();
 
   const [
     showDetails,
@@ -285,6 +292,11 @@ function BehaviourMetricCard({
    */
   useEffect(() => {
     animation.stopAnimation();
+    if (reduceMotion) {
+      animation.setValue(expanded ? 1 : 0);
+      setShowDetails(expanded);
+      return;
+    }
 
     if (expanded) {
       setShowDetails(true);
@@ -317,6 +329,7 @@ function BehaviourMetricCard({
   }, [
     expanded,
     animation,
+    reduceMotion,
   ]);
 
   const rotation =
@@ -365,7 +378,7 @@ function BehaviourMetricCard({
           expanded,
         }}
         android_ripple={{
-          color: '#E8F3EC',
+          color: ui.paint("#E8F3EC", 'text'),
         }}
         style={s.pressable}>
 
@@ -522,7 +535,7 @@ function BehaviourMetricCard({
   );
 }
 
-const s = StyleSheet.create({
+const sBase = StyleSheet.create({
   card: {
     backgroundColor: COLORS.white,
     borderRadius: 20,
