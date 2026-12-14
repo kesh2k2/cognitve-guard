@@ -1,19 +1,18 @@
-import React, { useMemo, useState } from 'react';
+import React, {useMemo} from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import LineIcon from '../../../components/icons/LineIcon';
-import { personalisedInsights } from '../../../services/dashboard/personalisedInsights';
-import type {
-  InsightDestination,
-  PersonalInsight,
-} from '../../../services/dashboard/personalisedInsights';
+import {RecommendationCard} from '../../usage/behaviour/RecommendationCards';
+import {recommendationConfig} from '../../../services/recommendations/recommendationConfig';
+import {selectRecommendations} from '../../../services/recommendations/recommendationRankingService';
+import {usePreferences} from '../../../services/preferences/PreferencesProvider';
+import type {InsightPeriod} from '../../../services/recommendations/recommendationTypes';
 import type { DashboardData } from '../../../services/dashboard/dashboardTypes';
-import { useDurationFormat } from '../../../services/preferences/PreferencesProvider';
 import { ConnectedAppIcon } from '../../switching/SwitchingVisuals';
-import { dashboardColors as c, dashboardTints as t } from '../dashboardTheme';
+import { dashboardColors as c } from '../dashboardTheme';
 import { DashboardHeading, DashboardPanel } from './DashboardPanel';
 import { InsightLeaves } from './DashboardArt';
 import { useThemedStyles, useUiTheme } from '../../../theme/ThemeProvider';
-import { MotionEntrance, useGentleLayout } from '../../../components/motion';
+import { MotionEntrance } from '../../../components/motion';
 
 export function DashboardSwitchingPreview({
   data,
@@ -69,130 +68,42 @@ export function DashboardSwitchingPreview({
   );
 }
 
-const tones = {
-  connections: 'teal',
-  habits: 'mint',
-  timing: 'amber',
-  comparison: 'blue',
-  activity: 'rose',
-} as const;
-const icons = {
-  connections: 'repeat',
-  habits: 'brain',
-  timing: 'clock',
-  comparison: 'chart',
-  activity: 'phone',
-} as const;
-
-function InsightCard({
-  insight,
-  onOpen,
-}: {
-  insight: PersonalInsight;
-  onOpen: () => void;
-}) {
-  const styles = useThemedStyles(stylesBase);
-  const ui = useUiTheme();
-  const [expanded, setExpanded] = useState(false);
-  const layout = useGentleLayout();
-  const tone = ui.category(tones[insight.category]);
-  return (
-    <View
-      style={[
-        styles.card,
-        { backgroundColor: tone.surface, borderColor: tone.edge },
-      ]}
-    >
-      <View style={styles.titleRow}>
-        <LineIcon name={icons[insight.category]} color={tone.ink} size={18} />
-        <Text style={styles.heading}>{insight.title}</Text>
-      </View>
-      <Text style={styles.copy}>{insight.observation}</Text>
-      <Text style={[styles.evidence, { color: tone.ink }]}>
-        {insight.measurement}
-      </Text>
-      <Text style={styles.copy}>{insight.period}</Text>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`Explain ${insight.title}`}
-        accessibilityState={{ expanded }}
-        style={styles.action}
-        onPress={() => {
-          layout();
-          setExpanded(!expanded);
-        }}
-      >
-        <Text style={styles.link}>
-          {expanded ? 'Hide explanation' : 'Why this stands out'}
-        </Text>
-      </Pressable>
-      {expanded && (
-        <>
-          <Text style={styles.copy}>{insight.why}</Text>
-          <Text style={styles.copy}>{insight.limitation}</Text>
-          {insight.optionalAction && (
-            <Text style={styles.copy}>{insight.optionalAction}</Text>
-          )}
-          <Pressable
-            accessibilityRole="button"
-            style={styles.action}
-            onPress={onOpen}
-          >
-            <Text style={styles.link}>Open related analytics</Text>
-            <LineIcon name="arrow" color={ui.primary} size={17} />
-          </Pressable>
-        </>
-      )}
-    </View>
-  );
-}
-
 export function DashboardEvidence({
   data,
   onOpen,
 }: {
   data: DashboardData;
-  onOpen: (destination: InsightDestination) => void;
+  onOpen: (period?: InsightPeriod) => void;
 }) {
   const styles = useThemedStyles(stylesBase);
   const ui = useUiTheme();
-  const format = useDurationFormat();
-  const choices = useMemo(() => {
-    const categories = new Set<PersonalInsight['category']>();
-    return personalisedInsights(data, format)
-      .filter(item => {
-        if (categories.has(item.category)) return false;
-        categories.add(item.category);
-        return true;
-      })
-      .slice(0, 2);
-  }, [data, format]);
+  const result = data.recommendations;
+  const {preferences: {recommendationFeedback}} = usePreferences();
+  const choices = useMemo(() => selectRecommendations(result.candidates, recommendationFeedback)
+    .slice(0, recommendationConfig.dashboardLimit), [result, recommendationFeedback]);
   return (
     <DashboardPanel>
       <View>
         <InsightLeaves />
         <DashboardHeading title="Your Insight" icon="bulb" />
       </View>
-      {choices.length ? (
-        choices.map(item => (
-          <MotionEntrance key={item.id} distance={3}>
-            <InsightCard
-              insight={item}
-              onOpen={() => onOpen(item.destination)}
-            />
-          </MotionEntrance>
-        ))
-      ) : (
+      {choices.map(item => (
+        <MotionEntrance key={item.id} distance={3}>
+          <RecommendationCard item={item} names={result.names} compact />
+        </MotionEntrance>
+      ))}
+      {result.qualityNote && <Text style={styles.copy}>{result.qualityNote}</Text>}
+      {!choices.length && !result.qualityNote && (
         <Text style={styles.copy}>
-          More recorded activity is needed for an insight.
+          {result.candidates.length ? 'Insights were hidden by your feedback.'
+            : 'More recorded activity is needed for a personal insight.'}
         </Text>
       )}
-      <Pressable
-        accessibilityRole="button"
-        style={styles.action}
-        onPress={() => onOpen('story')}
-      >
-        <Text style={styles.link}>Open Your Digital Story</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel="View All Insights" style={styles.action} onPress={() => {
+        const leading = choices[0]?.period;
+        onOpen(leading && leading.startDate === leading.endDate ? 'today' : 'week');
+      }}>
+        <Text style={styles.link}>View All Insights</Text>
         <LineIcon name="arrow" color={ui.primary} size={18} />
       </Pressable>
     </DashboardPanel>
@@ -217,9 +128,6 @@ const stylesBase = StyleSheet.create({
   },
   heading: { flexShrink: 1, color: c.ink, fontWeight: '700', fontSize: 15 },
   copy: { color: c.secondary, fontSize: 12, lineHeight: 18 },
-  evidence: { fontSize: 13, fontWeight: '700' },
   action: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6 },
   link: { color: c.darkGreen, fontWeight: '700', fontSize: 13 },
-  card: { borderWidth: 1, borderRadius: 13, padding: 9, gap: 3 },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
 });

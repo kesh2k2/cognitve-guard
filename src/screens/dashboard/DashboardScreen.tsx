@@ -22,6 +22,7 @@ import type {
   RootStackParamList,
 } from '../../navigation/types';
 import type { DashboardApplication } from '../../services/dashboard/dashboardTypes';
+import type {InsightPeriod} from '../../services/recommendations/recommendationTypes';
 import theme from '../../theme/theme';
 import UsageAccessGate from '../usage/UsageAccessGate';
 import { HeaderLeaves } from './components/DashboardArt';
@@ -30,7 +31,6 @@ import {
   DashboardEvidence,
   DashboardSwitchingPreview,
 } from './components/DashboardEvidence';
-import type { InsightDestination } from '../../services/dashboard/personalisedInsights';
 import DashboardExplore from './components/DashboardExplore';
 import type { ExploreDestination } from './components/DashboardExplore';
 import DashboardHeader from './components/DashboardHeader';
@@ -67,10 +67,10 @@ export default function DashboardScreen() {
   const openMap = () => navigation.navigate('AppSwitchingPatterns');
   const openProfile = () => navigation.navigate('MyProfile');
   const openSettings = () => navigation.navigate('Settings');
-  const openSummary = () =>
+  const openSummary = (period: InsightPeriod = 'week') =>
     navigation.navigate('BehaviourIntelligence', {
       scope: 'overall',
-      period: 'week',
+      period,
       openSummary: true,
     });
   const openApp = (app: DashboardApplication) =>
@@ -112,12 +112,6 @@ export default function DashboardScreen() {
         });
     }
   };
-  const openInsight = (destination: InsightDestination) => {
-    if (destination === 'night' || destination === 'hourly')
-      openFeature({ kind: 'app', feature: destination });
-    else openFeature({ kind: destination });
-  };
-
   return (
     <View
       style={[
@@ -224,7 +218,7 @@ export default function DashboardScreen() {
                   wide={wide}
                 />
                 <DashboardSwitchingPreview data={view.data} onOpen={openMap} />
-                <DashboardEvidence data={view.data} onOpen={openInsight} />
+                <DashboardEvidence data={view.data} onOpen={openSummary} />
               </>
             )}
             {view.status !== 'loading' && (

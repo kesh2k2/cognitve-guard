@@ -18,6 +18,9 @@ import {
 import {
   getBehaviourIntelligence,
 } from '../services/behaviour/behaviourIntelligenceService';
+import {usePermissions} from '../services/permissions/PermissionProvider';
+import {usagePermissionError} from '../services/usage/usageMetadata';
+import {getUsageSnapshotGeneration, StaleUsageSnapshotError} from '../services/usage/usageRangeService';
 
 import type {
   BehaviourQuery,
@@ -63,6 +66,7 @@ type AnalysisContext = {
   key: string;
   query: BehaviourQuery;
   generation: number;
+  includeRecommendations: boolean;
 };
 
 type PendingRequest = {
@@ -100,6 +104,7 @@ const createInitialState = (
  */
 export const useBehaviourIntelligence = (
   query: BehaviourQuery,
+  includeRecommendations = false,
 ): UseBehaviourIntelligenceResult => {
   const focused =
     useIsFocused();
@@ -109,6 +114,7 @@ export const useBehaviourIntelligence = (
     startDate,
     endDate,
   } = query;
+  const {usageAccessRevision, usageHistoryRevision, refreshPermissions} = usePermissions();
 
   const packageName =
     query.scope === 'application'
@@ -160,8 +166,11 @@ export const useBehaviourIntelligence = (
             null,
           stableQuery.startDate,
           stableQuery.endDate,
+          includeRecommendations,
+          usageAccessRevision,
+          usageHistoryRevision,
         ]),
-      [stableQuery],
+      [stableQuery, includeRecommendations, usageAccessRevision, usageHistoryRevision],
     );
 
   const [state, setState] =
@@ -304,10 +313,13 @@ export const useBehaviourIntelligence = (
             });
 
             try {
+              const generation = getUsageSnapshotGeneration();
               const data =
                 await getBehaviourIntelligence(
                   context.query,
+                  context.includeRecommendations,
                 );
+              if (generation !== getUsageSnapshotGeneration()) throw new StaleUsageSnapshotError();
 
               /**
                * Discard results from
@@ -344,6 +356,9 @@ export const useBehaviourIntelligence = (
                * Preserve the last
                * successful result.
                */
+              const permission = usagePermissionError(err);
+              const stale = err instanceof StaleUsageSnapshotError;
+              if (permission) refreshPermissions();
               setState(previous => {
                 const current =
                   previous.key ===
@@ -355,6 +370,7 @@ export const useBehaviourIntelligence = (
 
                 return {
                   ...current,
+                  data: permission || stale ? null : current.data,
                   loading: false,
                   refreshing: false,
                   error:
@@ -382,7 +398,7 @@ export const useBehaviourIntelligence = (
             false;
         }
       },
-      [isContextValid],
+      [isContextValid, refreshPermissions],
     );
 
   /**
@@ -509,6 +525,7 @@ export const useBehaviourIntelligence = (
       contextRef.current = {
         key: queryKey,
         query: stableQuery,
+        includeRecommendations,
         generation:
           ++generationRef.current,
       };
@@ -599,6 +616,7 @@ export const useBehaviourIntelligence = (
     };
   }, [
     focused,
+    includeRecommendations,
     queryKey,
     stableQuery,
     requestAnalysis,

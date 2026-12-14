@@ -19,6 +19,7 @@ import type {UsageRangeSnapshot} from '../usage/usageRangeService';
 import {getUsageIntelligenceSnapshot, summarizeUsageDays} from '../usage/usageSnapshotService';
 import type {UsageIntelligenceSnapshot, UsageSnapshotDay} from '../usage/usageSnapshotService';
 import type {DashboardBehaviour, DashboardCoverage, DashboardData, DashboardLoadResult, DashboardTrend} from './dashboardTypes';
+import {combineRecommendationResults, recommendationAppIds, recommendFromSnapshot} from '../recommendations/recommendationEngine';
 
 const COMPARISONS = ['today', 'rolling-7', 'rolling-30'] as const;
 
@@ -64,7 +65,6 @@ function behaviour(result: BehaviourIntelligenceResult): DashboardBehaviour {
     fragmentationIndex,
     sessionsPerUsageHour: fragmentationIndex === null ? null : result.fragmentation.sessionsPerUsageHour,
     insights: dataQuality.hasRecordedSessions ? result.insights : [],
-    recommendations: summary.suggestions,
   };
 }
 
@@ -138,6 +138,10 @@ export function mapDashboardSnapshot(
     permission: 'granted',
     date,
     timeZoneId: snapshot.timeZoneId,
+    recommendations: combineRecommendationResults([
+      recommendFromSnapshot(raw, todayBehaviour, comparison('today')),
+      recommendFromSnapshot(raw, weekBehaviour),
+    ]),
     quality: {
       availability: confirmedZero ? 'confirmed-zero' : snapshot.status,
       coverage: snapshot.daily[0].coverage,
@@ -216,7 +220,8 @@ export function createDashboardLoader() {
       const data = mapDashboardSnapshot(snapshot, raw);
       const pair = data.switching.pair;
       const apps = [...data.today.mostUsedApps, ...(pair ? [pair.a, pair.b] : [])];
-      const details = await readUsageMetadata(apps.map(app => app.packageName));
+      const insightApps = recommendationAppIds(data.recommendations).filter(id => !data.recommendations.names.has(id));
+      const details = await readUsageMetadata([...apps.map(app => app.packageName), ...insightApps]);
       if (!current()) return {status: 'stale'};
       for (const shown of apps) {
         const entry = details.get(shown.packageName);
@@ -225,7 +230,9 @@ export function createDashboardLoader() {
           shown.iconUri = entry.appIcon;
         }
       }
-      return {status: 'ready', data};
+      const names = new Map(data.recommendations.names);
+      for (const [id, entry] of details) if (entry.appName) names.set(id, entry.appName);
+      return {status: 'ready', data: {...data, recommendations: {...data.recommendations, names}}};
     } catch (error) {
       if (!current()) return {status: 'stale'};
       const permission = usagePermissionError(error);

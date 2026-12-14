@@ -125,10 +125,12 @@ export function buildSwitchingAnalytics(
   raw: UsageRangeSnapshot,
   period: SwitchingPeriod,
   analysis?: { metrics: AppSwitchingMetrics | null; overlaps: boolean },
+  bounds?: {startDate: string; endDate: string; endMs: number},
 ): SwitchingAnalytics {
-  const range = switchingRange(period, new Date(raw.snapshotAtMs));
+  const {startDate, endDate} = bounds ?? switchingRange(period, new Date(raw.snapshotAtMs));
+  const range = {startDate, endDate};
   const start = localStart(range.startDate);
-  const end = raw.snapshotAtMs;
+  const end = bounds?.endMs ?? raw.snapshotAtMs;
   if (!analysis) {
     const dataset = prepareBehaviourDataset(raw.sessions, {
       ...range,

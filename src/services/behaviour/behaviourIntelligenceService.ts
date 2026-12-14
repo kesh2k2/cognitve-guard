@@ -28,8 +28,11 @@ import {
   calculatePersonalBaseline,
   calculateBehaviourComparisons,
 } from './personalBaselineService';
-import {getUsageRangeSnapshot} from '../usage/usageRangeService';
+import {getUsageRangeSnapshot, getUsageSnapshotGeneration, StaleUsageSnapshotError} from '../usage/usageRangeService';
 import {observationCheck} from '../usage/usageObservation';
+import {readUsageMetadata} from '../usage/usageMetadata';
+import {dateOf, rangeOf} from '../recommendations/recommendationEvidenceHelpers';
+import {recommendationAppIds, recommendFromSnapshot} from '../recommendations/recommendationEngine';
 
 import {
   generateBehaviourInsights,
@@ -253,6 +256,7 @@ export const calculateBehaviourIntelligence = (
  */
 export const getBehaviourIntelligence = async (
   query: BehaviourQuery,
+  includeRecommendations = false,
 ): Promise<BehaviourIntelligenceResult> => {
   /**
    * Capture a consistent reference
@@ -269,15 +273,27 @@ export const getBehaviourIntelligence = async (
     ...query,
   };
 
-  if (query.scope === 'overall') {
+  if (query.scope === 'overall' || includeRecommendations) {
+    const generation = getUsageSnapshotGeneration();
     const baselineQuery = getBaselineQuery(requestedQuery);
     const raw = await getUsageRangeSnapshot(baselineQuery.startDate, query.endDate);
     if (raw) {
       const dataset = prepareBehaviourDataset(raw.sessions, requestedQuery);
       const historical = prepareBehaviourDataset(raw.sessions, baselineQuery);
       const observed = observationCheck(raw.observed);
-      const baseline = calculatePersonalBaseline(historical, raw.snapshotAtMs, undefined, observed);
-      return calculateBehaviourIntelligence(dataset, baseline, raw.snapshotAtMs, undefined, observed);
+      const observedDay = (date: string) => {
+        const day = rangeOf(date, date, raw.snapshotAtMs);
+        return date < dateOf(raw.snapshotAtMs) && observed(day.startMs, day.endMs);
+      };
+      const baseline = calculatePersonalBaseline(historical, raw.snapshotAtMs, observedDay, observed);
+      const result = calculateBehaviourIntelligence(dataset, baseline, raw.snapshotAtMs, observedDay, observed);
+      if (!includeRecommendations) return result;
+      const recommendations = recommendFromSnapshot(raw, result);
+      const metadata = await readUsageMetadata(recommendationAppIds(recommendations).filter(id => !recommendations.names.has(id)));
+      if (generation !== getUsageSnapshotGeneration()) throw new StaleUsageSnapshotError();
+      const names = new Map(recommendations.names);
+      for (const [id, entry] of metadata) if (entry.appName) names.set(id, entry.appName);
+      return {...result, recommendations: {...recommendations, names}};
     }
   }
 

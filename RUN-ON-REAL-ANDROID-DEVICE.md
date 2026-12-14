@@ -55,3 +55,12 @@ $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
 If the Android SDK is installed in a non-default location, replace
 `$env:LOCALAPPDATA\Android\Sdk` with the SDK folder shown in Android Studio's
 SDK Manager.
+
+
+`````install
+
+adb devices
+
+adb install -r "D:\projects\cognitve-guard\android\app\build\outputs\apk\release\app-release.apk"
+
+adb shell am start -n com.cognitiveguard/.MainActivity

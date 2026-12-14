@@ -13,6 +13,8 @@
  * validated cognitive impairment assessments.
  */
 
+import type {RecommendationResult} from '../recommendations/recommendationTypes';
+
 export type BehaviourScope = 'overall' | 'application';
 
 export type BehaviourDateRange = {
@@ -393,4 +395,5 @@ export type BehaviourIntelligenceResult = {
   comparisons: BehaviourComparison[];
 
   insights: BehaviourInsight[];
+  recommendations?: RecommendationResult;
 };

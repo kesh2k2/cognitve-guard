@@ -119,7 +119,7 @@ const groups: {
         destination: { kind: 'history' },
       },
       {
-        label: 'Your Digital Story',
+        label: 'Your Personal Insights',
         icon: 'report',
         destination: { kind: 'story' },
       },

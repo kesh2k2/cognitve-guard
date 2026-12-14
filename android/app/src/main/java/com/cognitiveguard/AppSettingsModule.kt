@@ -20,6 +20,7 @@ import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.BaseActivityEventListener
 import com.facebook.react.bridge.UiThreadUtil
+import org.json.JSONObject
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
 
@@ -29,6 +30,9 @@ class AppSettingsModule(context: ReactApplicationContext) : ReactContextBaseJava
     private val photos = ProfilePhotoStore(context)
     private val pendingPicker = AtomicReference<Promise?>()
     private val onboardingSteps = setOf("Welcome", "HowItWorks", "PrivacyFirst", "PermissionIntro")
+    private val feedbackKey = "recommendation_feedback"
+    private val feedbackId = Regex("^[a-z][a-z0-9-]{0,79}$")
+    private val feedbackChoices = setOf("helpful", "not-relevant", "dismissed")
     private val pickerRequest = 1151
     private val picker = object : BaseActivityEventListener() {
         override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
@@ -79,6 +83,7 @@ class AppSettingsModule(context: ReactApplicationContext) : ReactContextBaseJava
             putString("appearanceMode", settings["appearance_mode"] as? String ?: "light")
             putString("dashboardTheme", settings["dashboard_theme"] as? String ?: "emerald")
             putString("usageTheme", settings["usage_theme"] as? String ?: "pastel")
+            putMap("recommendationFeedback", feedbackResult(readFeedback()))
         }
     }
 
@@ -102,6 +107,42 @@ class AppSettingsModule(context: ReactApplicationContext) : ReactContextBaseJava
 
     @ReactMethod
     fun getLocalPreferences(promise: Promise) = runLocal(promise) { localPreferences() }
+
+    private fun readFeedback(): JSONObject {
+        val saved = preferences.all[feedbackKey] as? String ?: return JSONObject()
+        return try {
+            JSONObject(saved)
+        } catch (_: org.json.JSONException) {
+            JSONObject()
+        }
+    }
+
+    private fun feedbackResult(feedback: JSONObject) = Arguments.createMap().apply {
+        feedback.keys().asSequence().take(96).forEach { id ->
+            val choice = feedback.optString(id)
+            if (feedbackId.matches(id) && choice in feedbackChoices) putString(id, choice)
+        }
+    }
+
+    @ReactMethod
+    fun saveRecommendationFeedback(id: String, choice: String, promise: Promise) = runLocal(promise) {
+        check(feedbackId.matches(id) && (choice in feedbackChoices || choice == "clear"))
+        val feedback = readFeedback()
+        if (choice == "clear") {
+            feedback.remove(id)
+        } else {
+            check(feedback.has(id) || feedback.length() < 96)
+            feedback.put(id, choice)
+        }
+        commitStrings(mapOf(feedbackKey to feedback.takeIf { it.length() > 0 }?.toString()))
+        feedbackResult(feedback)
+    }
+
+    @ReactMethod
+    fun resetRecommendationFeedback(promise: Promise) = runLocal(promise) {
+        commitStrings(mapOf(feedbackKey to null))
+        feedbackResult(JSONObject())
+    }
 
     @ReactMethod
     fun saveLocalProfile(displayName: String, occupation: String, avatar: String, promise: Promise) {

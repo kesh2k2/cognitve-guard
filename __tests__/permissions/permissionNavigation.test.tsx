@@ -492,7 +492,7 @@ test('a cold start selects Dashboard and a warm foreground return preserves Usag
   expect(appSettings.completeOnboarding).not.toHaveBeenCalled();
 });
 
-test('Dashboard Explore groups open activity, history, patterns and Your Digital Story', async () => {
+test('Dashboard Explore groups open activity, history, patterns and Your Personal Insights', async () => {
   appSettings.hasCompletedOnboarding.mockResolvedValue(true);
   usage.hasUsageAccess.mockResolvedValue(true);
   jest.spyOn(behaviourIntelligence, 'getBehaviourIntelligence').mockReturnValue(deferred<BehaviourIntelligenceResult>().promise);
@@ -516,16 +516,17 @@ test('Dashboard Explore groups open activity, history, patterns and Your Digital
   expect(testNavigationRef.getCurrentRoute()).toMatchObject({name: 'BehaviourIntelligence', params: {scope: 'overall', section: 'checking'}});
   expect(behaviourIntelligence.getBehaviourIntelligence).toHaveBeenCalledWith(expect.objectContaining({
     startDate: expect.any(String), endDate: expect.any(String), scope: 'overall',
-  }));
+  }), false);
   const [todayQuery] = jest.mocked(behaviourIntelligence.getBehaviourIntelligence).mock.calls.at(-1)!;
   expect(todayQuery.startDate).toBe(todayQuery.endDate);
-  expect(hasText('Your Digital Story')).toBe(false);
+  expect(hasText('Your Personal Insights')).toBe(false);
   await act(async () => testNavigationRef.goBack());
 
   await press('History and comparisons');
-  await press('Your Digital Story');
+  await press('Your Personal Insights');
   expect(testNavigationRef.getCurrentRoute()).toMatchObject({name: 'BehaviourIntelligence', params: {openSummary: true}});
-  expect(hasText('Your Digital Story')).toBe(true);
+  expect(hasText('Your Personal Insights')).toBe(true);
+  expect(behaviourIntelligence.getBehaviourIntelligence).toHaveBeenCalledWith(expect.objectContaining({scope: 'overall'}), true);
   expect(testUnhandledAction).not.toHaveBeenCalled();
 });
 
@@ -724,7 +725,7 @@ test('blocks direct Content Intelligence navigation and keeps usage, history, be
   expect(testNavigationRef.getCurrentRoute()?.name).toBe('BehaviourIntelligence');
   expect(hasText('Digital behaviour analysis')).toBe(true);
   await press('Get My Summary');
-  expect(hasText('Your Digital Story')).toBe(true);
+  expect(hasText('Your Personal Insights')).toBe(true);
 });
 
 test('revoking permissions on resume blocks only usage-dependent views and keeps Main open', async () => {
@@ -877,13 +878,13 @@ test('Behaviour Intelligence keeps its chosen period and an explicitly dismissed
     .mockImplementation(async query => behaviourIntelligence.calculateBehaviourIntelligence(prepareBehaviourDataset([], query)));
   await launch();
   await act(async () => testNavigationRef.navigate('BehaviourIntelligence', {scope: 'overall', period: 'week', openSummary: true}));
-  expect(hasText('Your Digital Story')).toBe(true);
+  expect(hasText('Your Personal Insights')).toBe(true);
   await press('Close summary');
   const month = screen!.root.findAllByProps({testID: 'behaviour-period-month'}).find(node => typeof node.props.onPress === 'function')!;
   await act(async () => month.props.onPress());
   await act(async () => { setAppState('background'); setAppState('active'); });
   expect(testNavigationRef.getCurrentRoute()?.params).toMatchObject({period: 'month', openSummary: false});
-  expect(hasText('Your Digital Story')).toBe(false);
+  expect(hasText('Your Personal Insights')).toBe(false);
   const [query] = request.mock.calls.at(-1)!;
   const [year, monthOfYear, dateOfMonth] = query.endDate.split('-').map(Number);
   const daysBefore = (Date.UTC(year, monthOfYear - 1, dateOfMonth) - Date.parse(query.startDate)) / 86_400_000;
