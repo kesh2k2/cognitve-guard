@@ -53,7 +53,7 @@ async function readUsageRangeSnapshot(
       (includeDaily && !Array.isArray(data.records)) ||
       (data.records && !data.records.every(row => row && typeof row.packageName === 'string' &&
         typeof row.usageDate === 'string' && isTime(row.totalTimeInForeground)))) {
-    throw new Error('Invalid usage range snapshot.');
+    throw new InvalidUsageRangeSnapshotError('Invalid usage range snapshot.');
   }
   return data;
 }
@@ -65,6 +65,7 @@ let dateContext = '';
 const invalidationListeners = new Set<() => void>();
 
 export class StaleUsageSnapshotError extends Error {}
+export class InvalidUsageRangeSnapshotError extends Error {}
 
 export function invalidateUsageSnapshots(): void {
   generation++;

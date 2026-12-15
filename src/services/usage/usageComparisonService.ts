@@ -2,6 +2,7 @@ import {formatLocalDate} from './usageHistoryService';
 import {getUsageRangeSnapshot} from './usageRangeService';
 import type {UsageRangeSnapshot, UsageWindow} from './usageRangeService';
 import type {AppUsageSession} from './usageSessionService';
+import {intersectUsageWindows, usageWindowDuration} from './usageIntervals';
 
 export type UsageComparisonPeriod = 'today' | 'rolling-7' | 'rolling-30' | 'calendar-week' | 'calendar-month';
 export type UsageChange = {
@@ -54,20 +55,6 @@ function observedOffsets(observed: UsageWindow[], start: number, length: number)
     .map(window => ({startMs: Math.max(0, window.startMs - start), endMs: Math.min(length, window.endMs - start)}));
 }
 
-function matchedOffsets(current: UsageWindow[], previous: UsageWindow[]): UsageWindow[] {
-  const result: UsageWindow[] = [];
-  let left = 0;
-  let right = 0;
-  while (left < current.length && right < previous.length) {
-    const startMs = Math.max(current[left].startMs, previous[right].startMs);
-    const endMs = Math.min(current[left].endMs, previous[right].endMs);
-    if (startMs < endMs) result.push({startMs, endMs});
-    if (current[left].endMs <= previous[right].endMs) left++;
-    else right++;
-  }
-  return result;
-}
-
 function sumByApp(sessions: AppUsageSession[], windows: UsageWindow[]): Map<string, number> {
   const totals = new Map<string, number>();
   for (const session of sessions) {
@@ -110,7 +97,22 @@ export function compareReportUsage(data: UsageRangeSnapshot, startDate: string, 
   return compareObservedUsage(data, day(startDate), day(earlierStart), shiftLocalDate(day(endDate), 1).getTime());
 }
 
-function compareObservedUsage(data: UsageRangeSnapshot, currentStart: Date, previousStart: Date, endMs: number, packageName?: string): Omit<UsageComparison, 'period'> {
+/** Opt-in projection for completed elapsed usage across already vetted local-date pairs. */
+export function compareCompletedElapsedUsage(
+  data: UsageRangeSnapshot,
+  startDate: string,
+  endDate: string,
+  earlierStart: string,
+  dates: ReadonlySet<string>,
+  elapsed: readonly UsageWindow[],
+): Omit<UsageComparison, 'period'> {
+  const day = (value: string) => new Date(`${value}T00:00:00`);
+  return compareObservedUsage(data, day(startDate), day(earlierStart),
+    shiftLocalDate(day(endDate), 1).getTime(), undefined, {dates, elapsed});
+}
+
+function compareObservedUsage(data: UsageRangeSnapshot, currentStart: Date, previousStart: Date, endMs: number,
+  packageName?: string, completed?: {dates: ReadonlySet<string>; elapsed: readonly UsageWindow[]}): Omit<UsageComparison, 'period'> {
   const now = new Date(data.snapshotAtMs);
   const current = {startMs: currentStart.getTime(), endMs: currentStart.getTime()};
   const previous = {startMs: previousStart.getTime(), endMs: previousStart.getTime()};
@@ -126,6 +128,7 @@ function compareObservedUsage(data: UsageRangeSnapshot, currentStart: Date, prev
     const day = shiftLocalDate(currentStart, offset).getTime();
     if (day >= through) break;
     const baselineDay = shiftLocalDate(previousStart, offset).getTime();
+    if (completed && !completed.dates.has(formatLocalDate(new Date(day)))) continue;
     if (baselineDay >= current.startMs) {
       alignedToShorterDays = true;
       break;
@@ -138,7 +141,7 @@ function compareObservedUsage(data: UsageRangeSnapshot, currentStart: Date, prev
     expectedMs += length;
     current.endMs = day + length;
     previous.endMs = baselineDay + length;
-    const matches = matchedOffsets(observedOffsets(data.observed, day, length),
+    const matches = intersectUsageWindows(observedOffsets(data.observed, day, length),
       observedOffsets(data.observed, baselineDay, length));
     if (matches.length > 0) matchedDays++;
     for (const match of matches) {
@@ -148,12 +151,15 @@ function compareObservedUsage(data: UsageRangeSnapshot, currentStart: Date, prev
     }
   }
   const coverage = matchedMs === 0 ? 'insufficient' : matchedMs === expectedMs ? 'complete' : 'partial';
-  const currentApps = sumByApp(data.sessions, currentWindows);
-  const previousApps = sumByApp(data.sessions, previousWindows);
+  const currentApps = completed ? new Map<string, number>() : sumByApp(data.sessions, currentWindows);
+  const previousApps = completed ? new Map<string, number>() : sumByApp(data.sessions, previousWindows);
   const total = (apps: Map<string, number>) => packageName === undefined
     ? Array.from(apps.values()).reduce((sum, value) => sum + value, 0)
     : apps.get(packageName) ?? 0;
-  const change = coverage === 'insufficient' ? null : toChange(total(currentApps), total(previousApps));
+  const change = coverage === 'insufficient' ? null : completed
+    ? toChange(usageWindowDuration(intersectUsageWindows(completed.elapsed, currentWindows)),
+      usageWindowDuration(intersectUsageWindows(completed.elapsed, previousWindows)))
+    : toChange(total(currentApps), total(previousApps));
   const applications = Array.from(new Set([...currentApps.keys(), ...previousApps.keys()]), name => ({
     packageName: name, ...toChange(currentApps.get(name) ?? 0, previousApps.get(name) ?? 0),
   })).filter(app => packageName === undefined || app.packageName === packageName)
