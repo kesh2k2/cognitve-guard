@@ -253,6 +253,10 @@ export default function SettingsScreen({
         <SettingAction label="Open appearance settings" onPress={() => navigation.navigate('AppearanceThemes')} />
       </DashboardPanel>
       <DashboardPanel>
+        <DashboardHeading title="Digital Behaviour Reports" icon="report" />
+        <SettingAction label="Open Digital Behaviour Reports" onPress={() => navigation.navigate('DigitalReports')} />
+      </DashboardPanel>
+      <DashboardPanel>
         <DashboardHeading title="Display" icon="settings" />
         <Text style={p.copy}>
           Duration format on Dashboard and switching details. Example:{' '}

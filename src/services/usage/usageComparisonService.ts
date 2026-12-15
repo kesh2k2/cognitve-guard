@@ -101,6 +101,17 @@ function toChange(currentMs: number, previousMs: number): UsageChange {
 export function compareUsagePeriods(data: UsageRangeSnapshot, period: UsageComparisonPeriod, packageName?: string): UsageComparison {
   const now = new Date(data.snapshotAtMs);
   const [currentStart, previousStart] = periodStarts(period, now);
+  return {period, ...compareObservedUsage(data, currentStart, previousStart, data.snapshotAtMs, packageName)};
+}
+
+/** Compare equal-length, non-overlapping report ranges with the existing matched-offset reducer. */
+export function compareReportUsage(data: UsageRangeSnapshot, startDate: string, endDate: string, earlierStart: string): Omit<UsageComparison, 'period'> {
+  const day = (value: string) => new Date(`${value}T00:00:00`);
+  return compareObservedUsage(data, day(startDate), day(earlierStart), shiftLocalDate(day(endDate), 1).getTime());
+}
+
+function compareObservedUsage(data: UsageRangeSnapshot, currentStart: Date, previousStart: Date, endMs: number, packageName?: string): Omit<UsageComparison, 'period'> {
+  const now = new Date(data.snapshotAtMs);
   const current = {startMs: currentStart.getTime(), endMs: currentStart.getTime()};
   const previous = {startMs: previousStart.getTime(), endMs: previousStart.getTime()};
   const currentWindows: UsageWindow[] = [];
@@ -109,7 +120,7 @@ export function compareUsagePeriods(data: UsageRangeSnapshot, period: UsageCompa
   let matchedMs = 0;
   let matchedDays = 0;
   let alignedToShorterDays = false;
-  const through = Math.min(data.comparisonThroughMs, data.snapshotAtMs);
+  const through = Math.min(data.comparisonThroughMs, data.snapshotAtMs, endMs);
   // Date boundaries must agree with the native snapshot.
   for (let offset = 0; offset < 31 && formatLocalDate(now) === data.localDate; offset++) {
     const day = shiftLocalDate(currentStart, offset).getTime();
@@ -150,7 +161,7 @@ export function compareUsagePeriods(data: UsageRangeSnapshot, period: UsageCompa
   const least = applications[applications.length - 1];
   const rankApps = coverage === 'complete' && packageName === undefined;
   return {
-    period, snapshotAtMs: data.snapshotAtMs, comparisonThroughMs: through, coverage,
+    snapshotAtMs: data.snapshotAtMs, comparisonThroughMs: through, coverage,
     current, previous, expectedMs, matchedMs, matchedDays, alignedToShorterDays, change, applications,
     averageDaily: change && {currentMs: change.currentMs / matchedDays, previousMs: change.previousMs / matchedDays},
     mostIncreased: rankApps && applications[0]?.differenceMs > 0 ? applications[0] : null,

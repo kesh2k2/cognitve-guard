@@ -83,3 +83,4 @@ yarn-error.log
 
 # Generated test reports
 /test-results/
+/output/

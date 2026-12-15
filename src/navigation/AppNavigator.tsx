@@ -34,6 +34,7 @@ import BehaviourIntelligenceScreen from '../screens/usage/BehaviourIntelligenceS
 import ContentConsentScreen from '../screens/content/ContentConsentScreen';
 import UsageAccessGate from '../screens/usage/UsageAccessGate';
 import SwitchingScreen from '../screens/switching/SwitchingScreen';
+import ReportingScreen from '../screens/reporting/ReportingScreen';
 import SettingsScreen from '../screens/settings/SettingsScreen';
 import ProfileScreen from '../screens/settings/ProfileScreen';
 import AppearanceScreen from '../screens/settings/AppearanceScreen';
@@ -170,6 +171,7 @@ function ApplicationRoutes({
             />
             <Stack.Screen name="MyProfile" component={ProfileScreen} />
             <Stack.Screen name="Settings" component={SettingsScreen} />
+            <Stack.Screen name="DigitalReports" component={ReportingScreen} />
             <Stack.Screen
               name="AppearanceThemes"
               component={AppearanceScreen}

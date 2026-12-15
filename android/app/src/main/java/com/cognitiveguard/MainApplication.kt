@@ -30,6 +30,7 @@ class MainApplication : Application(), ReactApplication {
                     // Overlay native module.
                     add(OverlayPackage())
                     add(AppSettingsPackage())
+                    add(DigitalReportPackage())
                 },
         )
     }
