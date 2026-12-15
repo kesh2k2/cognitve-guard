@@ -30,7 +30,7 @@ internal class UsageHistoryControlRepository(context: Context) : AutoCloseable {
         check(db.insertWithOnConflict(table, null, row, SQLiteDatabase.CONFLICT_REPLACE) != -1L)
     }
 
-    /** Both tables and the recovery cutoff are committed together. */
+    /** Usage evidence, derived checkpoints and the recovery cutoff are committed together. */
     fun deleteThrough(now: Long): UsageHistoryPolicy {
         val db = database.writableDatabase
         db.beginTransaction()
@@ -39,6 +39,7 @@ internal class UsageHistoryControlRepository(context: Context) : AutoCloseable {
             db.delete(CognitiveGuardDatabase.TABLE_DAILY_APP_USAGE, null, null)
             db.delete(CognitiveGuardDatabase.TABLE_APP_USAGE_SESSIONS, null, null)
             db.delete(CognitiveGuardDatabase.TABLE_USAGE_COVERAGE, null, null)
+            db.delete(CognitiveGuardDatabase.TABLE_RISK_CHECKPOINT, null, null)
             save(db, policy)
             db.setTransactionSuccessful()
             return policy

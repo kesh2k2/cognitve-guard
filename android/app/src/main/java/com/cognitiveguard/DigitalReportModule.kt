@@ -32,7 +32,12 @@ import java.util.concurrent.atomic.AtomicReference
 
 internal object ReportAuthorization {
     private val generation = AtomicLong()
-    fun invalidate() { generation.incrementAndGet() }
+    @Synchronized fun invalidate() { generation.incrementAndGet() }
+    @Synchronized
+    fun <T> withVerifiedGeneration(context: Context, permit: String, operation: () -> T): T {
+        verify(context, permit)
+        return operation().also { verify(context, permit) }
+    }
     fun authorise(context: Context): String {
         val permit = generation.get().toString()
         verify(context, permit)

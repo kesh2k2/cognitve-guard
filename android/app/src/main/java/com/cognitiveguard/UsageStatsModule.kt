@@ -15,6 +15,7 @@ import com.cognitiveguard.database.AppUsageSession
 import com.cognitiveguard.database.DailyAppUsage
 import com.cognitiveguard.database.UsageHistoryControlRepository
 import com.cognitiveguard.database.UsageRepository
+import com.cognitiveguard.database.RiskCheckpointRepository
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
@@ -35,6 +36,7 @@ class UsageStatsModule(
 
     private val historyExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val accessGuard = UsageAccessGuard(::usageAccessGranted)
+    private val riskRequests = RiskCheckpointRequests()
     private val sessionRepositoryDelegate = lazy {
         com.cognitiveguard.database.SessionRepository(reactApplicationContext)
     }
@@ -47,6 +49,8 @@ class UsageStatsModule(
     private val settings by lazy { appSettings(reactApplicationContext) }
     private val historyControlDelegate = lazy { UsageHistoryControlRepository(reactApplicationContext) }
     private val historyControl by historyControlDelegate
+    private val riskHistoryDelegate = lazy { RiskCheckpointRepository(reactApplicationContext) }
+    private val riskHistory by riskHistoryDelegate
     private var historyPolicy: UsageHistoryPolicy? = null
 
     // All reads, recovery and mutations share the existing usage worker.
@@ -134,6 +138,7 @@ class UsageStatsModule(
             if (sessionRepositoryDelegate.isInitialized()) sessionRepository.close()
             if (usageRepositoryDelegate.isInitialized()) usageRepository.close()
             if (historyControlDelegate.isInitialized()) historyControl.close()
+            if (riskHistoryDelegate.isInitialized()) riskHistory.close()
         }
         historyExecutor.shutdown()
         super.invalidate()
@@ -563,6 +568,8 @@ class UsageStatsModule(
                 }
                 is UsageHistorySetupRequired ->
                     promise.reject("USAGE_HISTORY_SETUP_REQUIRED", "Complete usage history setup first.")
+                is java.util.concurrent.CancellationException ->
+                    promise.reject("STALE_RISK_HISTORY", "The local assessment context changed.")
                 is IllegalArgumentException -> {
                     if (errorCode == "HISTORY_READ_ERROR") {
                         promise.reject("INVALID_DATE_RANGE", "Use valid yyyy-MM-dd dates in ascending order.")
@@ -592,6 +599,59 @@ class UsageStatsModule(
 
     private fun readHistory(promise: Promise, action: (UsageAccessGuard.Request) -> Any) =
         readUsage(promise, "HISTORY_READ_ERROR", "Failed to read local usage history.", action)
+
+    @ReactMethod
+    fun advanceRiskCheckpointGeneration(promise: Promise) {
+        promise.resolve(riskRequests.advance())
+    }
+
+    @ReactMethod
+    fun saveRiskCheckpoint(permit: String, targetRevision: Double, generation: String, payload: String, promise: Promise) =
+        readUsage(promise, "RISK_HISTORY_ERROR", "Could not save the local assessment.") { request ->
+            require(targetRevision >= 0 && targetRevision == targetRevision.toLong().toDouble())
+            require(payload.length <= 32_768)
+            val record = org.json.JSONObject(payload)
+            val zone = TimeZone.getDefault()
+            val calendar = UsageCalendar(zone)
+            val now = System.currentTimeMillis()
+            val date = calendar.date(now)
+            val scope = collectionPolicy().collectionStartMs
+            val snapshot = record.getLong("snapshotAtMs")
+            val verifyClock = {
+                val currentZone = TimeZone.getDefault()
+                val current = System.currentTimeMillis()
+                riskRequests.recheck(generation)
+                if (record.getString("referenceDate") != date || record.getString("timeZoneId") != currentZone.id ||
+                    date != UsageCalendar(currentZone).date(current) ||
+                    currentZone.getOffset(snapshot) != currentZone.getOffset(current)) {
+                    throw java.util.concurrent.CancellationException()
+                }
+            }
+            RiskTargetPreferences.withRevision(settings, targetRevision.toLong()) { target ->
+                val storedTarget = record.getJSONObject("target")
+                val duration = if (storedTarget.isNull("durationMs")) null else storedTarget.getLong("durationMs")
+                require(storedTarget.getLong("revision") == target.revision && duration == target.durationMs)
+                ReportAuthorization.withVerifiedGeneration(reactApplicationContext, permit) {
+                    riskHistory.save(payload, scope, date, calendar.date(calendar.midnight(now, -364)), now) {
+                        verifyClock()
+                        request.recheck()
+                        ReportAuthorization.verify(reactApplicationContext, permit)
+                    }
+                }
+            }
+        }
+
+    @ReactMethod
+    fun getRiskCheckpointPage(permit: String, period: String, beforeDate: String?, beforeId: String?,
+                              limit: Int, promise: Promise) =
+        readUsage(promise, "RISK_HISTORY_ERROR", "Could not read local assessments.") {
+            val calendar = UsageCalendar(TimeZone.getDefault())
+            val now = System.currentTimeMillis()
+            ReportAuthorization.withVerifiedGeneration(reactApplicationContext, permit) {
+                riskHistory.page(collectionPolicy().collectionStartMs, period,
+                    calendar.date(calendar.midnight(now, -364)), beforeDate, beforeId, limit)
+            }
+        }
 
     private fun validateHistoryRange(start: String, end: String) {
         val format = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {

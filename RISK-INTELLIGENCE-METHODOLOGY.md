@@ -106,4 +106,6 @@ The alternative weights leave individual scores unchanged. Every elevated scenar
 
 ## Authorisation and privacy
 
+The separate [Risk history and trend methodology](RISK-HISTORY-AND-TREND-METHODOLOGY.md) covers demand-driven checkpoint storage, target configuration, historical comparisons and the integrated insight service.
+
 A single authorised range snapshot covers the selected period and earlier dates. The service rechecks the native Usage Access permit after calculation and checks the shared history revision, local date, time zone and caller request generation before returning the assessment. The request includes the period, target and model. Changing these via the consumer service supersedes any pending result. The result retains aggregate evidence and measurement identities for explanation. Calculations are local and the service performs no storage or network operations.

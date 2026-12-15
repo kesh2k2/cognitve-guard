@@ -108,6 +108,21 @@ class AppSettingsModule(context: ReactApplicationContext) : ReactContextBaseJava
     @ReactMethod
     fun getLocalPreferences(promise: Promise) = runLocal(promise) { localPreferences() }
 
+    @ReactMethod
+    fun getRiskDailyTarget(promise: Promise) = runLocal(promise) {
+        RiskTargetPreferences.read(preferences).toBridge()
+    }
+
+    @ReactMethod
+    fun setRiskDailyTarget(durationMs: Double, promise: Promise) = runLocal(promise) {
+        RiskTargetPreferences.set(preferences, durationMs).toBridge()
+    }
+
+    @ReactMethod
+    fun clearRiskDailyTarget(promise: Promise) = runLocal(promise) {
+        RiskTargetPreferences.set(preferences, null).toBridge()
+    }
+
     private fun readFeedback(): JSONObject {
         val saved = preferences.all[feedbackKey] as? String ?: return JSONObject()
         return try {

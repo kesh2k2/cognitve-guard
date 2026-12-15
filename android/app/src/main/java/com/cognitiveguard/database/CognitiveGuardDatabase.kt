@@ -16,7 +16,8 @@ class CognitiveGuardDatabase(
     companion object {
         const val DATABASE_NAME = "cognitiveguard.db"
 
-        const val DATABASE_VERSION = 5
+        const val DATABASE_VERSION = 6
+        const val TABLE_RISK_CHECKPOINT = "risk_checkpoint"
         const val TABLE_USAGE_HISTORY_CONTROL = "usage_history_control"
         const val TABLE_USAGE_COVERAGE = "usage_observed_coverage"
         const val INDEX_SESSION_END = "idx_session_end_time"
@@ -39,6 +40,31 @@ class CognitiveGuardDatabase(
         createUsageHistoryControlTable(db)
         createUsageCoverageTable(db)
         createSessionEndIndex(db)
+        createRiskCheckpointTable(db)
+    }
+
+    private fun createRiskCheckpointTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_RISK_CHECKPOINT (
+                checkpoint_id TEXT PRIMARY KEY NOT NULL,
+                period TEXT NOT NULL CHECK(period IN ('week', 'month')),
+                reference_date TEXT NOT NULL CHECK(length(reference_date) = 10),
+                scope_start_ms INTEGER NOT NULL CHECK(scope_start_ms >= 0),
+                snapshot_ms INTEGER NOT NULL CHECK(snapshot_ms >= 0),
+                record_version INTEGER NOT NULL CHECK(record_version > 0),
+                payload TEXT NOT NULL,
+                created_ms INTEGER NOT NULL,
+                updated_ms INTEGER NOT NULL CHECK(updated_ms >= created_ms)
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE INDEX IF NOT EXISTS idx_risk_checkpoint_page ON $TABLE_RISK_CHECKPOINT
+            (scope_start_ms, period, reference_date DESC, checkpoint_id DESC)
+            """.trimIndent()
+        )
     }
 
     private fun createUsageHistoryControlTable(db: SQLiteDatabase) {
@@ -220,5 +246,6 @@ class CognitiveGuardDatabase(
         if (oldVersion < 3 && newVersion >= 3) createUsageHistoryControlTable(db)
         if (oldVersion < 4 && newVersion >= 4) createUsageCoverageTable(db)
         if (oldVersion < 5 && newVersion >= 5) createSessionEndIndex(db)
+        if (oldVersion < 6 && newVersion >= 6) createRiskCheckpointTable(db)
     }
 }
