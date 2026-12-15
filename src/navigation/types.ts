@@ -62,6 +62,7 @@ export type RootStackParamList = {
   SessionTimeline: DetailedAnalyticsParams;
   BehaviourIntelligence: BehaviourIntelligenceParams;
   AppSwitchingPatterns: { period?: SwitchingPeriod } | undefined;
+  DigitalReports: undefined;
   MyProfile: { edit?: boolean } | undefined;
   Settings: undefined;
   AppearanceThemes: undefined;

@@ -9,6 +9,7 @@ export type MapNode = Position & { node: SwitchingNode };
 export type MapEdge = {
   pair: SwitchingPair;
   path: string;
+  control: Position;
   label: Position;
   width: number;
   color: string;
@@ -140,6 +141,7 @@ export function connectionLayout(
     labels.push(label);
     return {
       pair,
+      control,
       path: `M${a.x} ${a.y} Q${control.x} ${control.y} ${b.x} ${b.y}`,
       label,
       width: Math.max(2, (12 * pair.total) / first.total),

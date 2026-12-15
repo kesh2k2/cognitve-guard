@@ -39,7 +39,7 @@ import {
   DashboardHero,
   DashboardMetricGrid,
 } from './components/DashboardMetrics';
-import { DashboardNotice, DashboardPanel } from './components/DashboardPanel';
+import { DashboardHeading, DashboardNotice, DashboardPanel } from './components/DashboardPanel';
 import DashboardTrend from './components/DashboardTrend';
 import type { TrendPeriod } from './components/DashboardTrend';
 import { dashboardColors } from './dashboardTheme';
@@ -222,7 +222,15 @@ export default function DashboardScreen() {
               </>
             )}
             {view.status !== 'loading' && (
-              <DashboardExplore onOpen={openFeature} />
+              <>
+                <DashboardPanel>
+                  <DashboardHeading title="Digital Behaviour Reports" icon="report" action={{
+                    label: 'Open reports', accessibilityLabel: 'Open Digital Behaviour Reports',
+                    onPress: () => navigation.navigate('DigitalReports'),
+                  }} />
+                </DashboardPanel>
+                <DashboardExplore onOpen={openFeature} />
+              </>
             )}
           </View>
         </ScrollView>

@@ -54,6 +54,7 @@ class UsageStatsModule(
         historyPolicy ?: (historyControl.get() ?: UsageHistoryPolicy.existing).also { historyPolicy = it }
 
     private fun updateHistoryPolicy(policy: UsageHistoryPolicy) {
+        ReportAuthorization.invalidate()
         historyPolicy = policy
         snapshotCache = null
         lastSaveAttempt = -1L
@@ -102,6 +103,7 @@ class UsageStatsModule(
     @ReactMethod
     fun deleteLocalUsageHistory(promise: Promise) = historyControlOperation(promise) {
         check(settings.getBoolean("onboarding_completed", false))
+        ReportAuthorization.invalidate()
         historyControl.deleteThrough(System.currentTimeMillis()).also(::updateHistoryPolicy)
     }
 
@@ -109,6 +111,7 @@ class UsageStatsModule(
     private val appOps by lazy { reactApplicationContext.getSystemService(AppOpsManager::class.java) }
     private val usageAccessListener = AppOpsManager.OnOpChangedListener { _, _ ->
         accessGuard.invalidate()
+        ReportAuthorization.invalidate()
         notifyUsageAccessChanged()
     }
 
