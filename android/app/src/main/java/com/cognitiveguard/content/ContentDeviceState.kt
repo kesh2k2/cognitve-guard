@@ -11,6 +11,7 @@ import android.os.PowerManager
  * Does not collect or store personal information.
  */
 class ContentDeviceState(context: Context) {
+    enum class Eligibility { ELIGIBLE, SCREEN_OFF, LOCKED, UNKNOWN }
 
     private val applicationContext =
         context.applicationContext
@@ -32,23 +33,21 @@ class ContentDeviceState(context: Context) {
      * Fail closed when device state cannot
      * be determined.
      */
-    fun isProcessingAllowed(): Boolean {
+    fun isProcessingAllowed(): Boolean = eligibility() == Eligibility.ELIGIBLE
 
-        val power =
-            powerManager ?: return false
+    fun eligibility(): Eligibility {
 
-        val keyguard =
-            keyguardManager ?: return false
+        val power = powerManager ?: return Eligibility.UNKNOWN
+        val keyguard = keyguardManager ?: return Eligibility.UNKNOWN
 
         return try {
-
-            power.isInteractive &&
-                !keyguard.isKeyguardLocked &&
-                !keyguard.isDeviceLocked
-
+            when {
+                !power.isInteractive -> Eligibility.SCREEN_OFF
+                keyguard.isKeyguardLocked || keyguard.isDeviceLocked -> Eligibility.LOCKED
+                else -> Eligibility.ELIGIBLE
+            }
         } catch (_: Exception) {
-
-            false
+            Eligibility.UNKNOWN
         }
     }
 }

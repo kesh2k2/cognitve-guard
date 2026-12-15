@@ -8,6 +8,8 @@ import android.content.IntentFilter
 import android.os.Build
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
+import java.io.FileDescriptor
+import java.io.PrintWriter
 
 import com.cognitiveguard.content.ContentConfig
 import com.cognitiveguard.content.ContentDeviceState
@@ -16,6 +18,7 @@ import com.cognitiveguard.content.ContentEventFilter
 import com.cognitiveguard.content.ContentForegroundTracker
 import com.cognitiveguard.content.ContentPrivacyGate
 import com.cognitiveguard.content.ContentPrivacyState
+import com.cognitiveguard.scrolling.ScrollDiagnosticHooks
 
 /**
  * Privacy-first Accessibility Service.
@@ -81,6 +84,8 @@ class CognitiveAccessibilityService :
                     Intent.ACTION_SCREEN_OFF,
                     Intent.ACTION_SCREEN_ON,
                     Intent.ACTION_USER_PRESENT -> {
+
+                        ScrollDiagnosticHooks.deviceChanged(intent.action)
 
                         ContentPrivacyState.withLock {
 
@@ -198,6 +203,7 @@ class CognitiveAccessibilityService :
 
             registerDeviceStateReceiver()
         }
+        ScrollDiagnosticHooks.connected(this, isReceiverRegistered)
     }
 
     /**
@@ -206,6 +212,8 @@ class CognitiveAccessibilityService :
     override fun onAccessibilityEvent(
         event: AccessibilityEvent?
     ) {
+
+        ScrollDiagnosticHooks.event(event)
 
         // Step 1: Development safety switch.
         if (!ContentConfig.EVENT_PROCESSING_ENABLED) {
@@ -412,6 +420,8 @@ class CognitiveAccessibilityService :
      */
     override fun onInterrupt() {
 
+        ScrollDiagnosticHooks.interrupted()
+
         ContentPrivacyState.withLock {
 
             privacyResetListener.invoke()
@@ -422,6 +432,8 @@ class CognitiveAccessibilityService :
      * Release native processing resources.
      */
     private fun releaseProcessingState() {
+
+        ScrollDiagnosticHooks.disconnected()
 
         ContentPrivacyState.withLock {
 
@@ -448,6 +460,10 @@ class CognitiveAccessibilityService :
         releaseProcessingState()
 
         return super.onUnbind(intent)
+    }
+
+    override fun dump(fd: FileDescriptor, writer: PrintWriter, args: Array<out String>) {
+        if (!ScrollDiagnosticHooks.dump(writer, args)) super.dump(fd, writer, args)
     }
 
     override fun onDestroy() {
