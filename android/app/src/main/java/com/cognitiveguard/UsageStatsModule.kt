@@ -311,7 +311,9 @@ class UsageStatsModule(
         val recoveryDate = calendar.date(today) to zone.id
         val recover = save && lastRecoveryDate != recoveryDate
         val cutoff = calendar.midnight(today, if (recover) -7 else -1)
-        val ordinaryStart = if (recover) calendar.midnight(cutoff, -1) else cutoff
+        // Read one context date before the first date we can save, including on
+        // ordinary reads. A screen-off or lock event can precede that midnight.
+        val ordinaryStart = calendar.midnight(cutoff, -1)
         val collectionStart = collectionPolicy().collectionStartMs
         // After reset, the previous local day supplies state context. Earlier excluded days
         // cannot contribute to this scan's completed or provisional totals.
@@ -836,16 +838,17 @@ class UsageStatsModule(
             sessionRepository.observedCoverage(scopedStart, minOf(archiveEnd, until))
         } else emptyList()
         val active = read.scan.provisional
+        val provisionalInterval = active?.takeIf { it.packageName !in read.excluded }
         val observed = read.scan.observedRanges(maxOf(scopedStart, archiveEnd), until)
         val covered = Arguments.createArray()
-        for (range in mergeUsageRanges(archived + observed)) {
+        for (range in snapshotObservedRanges(archived, observed, provisionalInterval, read.today)) {
             covered.pushMap(Arguments.createMap().apply {
                 putDouble("startMs", range.start.toDouble())
                 putDouble("endMs", range.end.toDouble())
             })
         }
-        val provisional = active?.takeIf { it.packageName !in read.excluded }?.let { interval ->
-            UsageTimeRange(interval.start, interval.end).clip(maxOf(scopedStart, read.today), until)?.let { range ->
+        val provisional = provisionalInterval?.let { interval ->
+            UsageTimeRange(interval.start, interval.end).clip(scopedStart, until)?.let { range ->
                 Arguments.createMap().apply {
                     putString("packageName", interval.packageName)
                     putDouble("startMs", range.start.toDouble())
@@ -864,7 +867,7 @@ class UsageStatsModule(
             putDouble("rangeStartMs", from.toDouble())
             putDouble("rangeEndMs", maxOf(from, until).toDouble())
             putDouble("collectionStartMs", read.collectionStart.toDouble())
-            putDouble("comparisonThroughMs", maxOf(read.today, active?.start ?: read.now).toDouble())
+            putDouble("comparisonThroughMs", (active?.start ?: read.now).toDouble())
             putArray("sessions", sessionRows(sessions))
             putArray("observed", covered)
             putMap("provisional", provisional)

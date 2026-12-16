@@ -193,6 +193,7 @@ function retrospectiveSnapshot(
   if (
     raw.rangeEndMs < boundary ||
     raw.collectionStartMs >= boundary ||
+    (raw.provisional !== null && raw.provisional.startMs < boundary) ||
     raw.sessions.some(
       row => row.startTimestamp < boundary && row.endTimestamp > boundary,
     )

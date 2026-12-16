@@ -6,6 +6,7 @@ import LineIcon from '../components/icons/LineIcon';
 import type { LineIconName } from '../components/icons/LineIcon';
 import DashboardScreen from '../screens/dashboard/DashboardScreen';
 import UsageTestScreen from '../screens/usage/UsageTestScreen';
+import RiskScreen from '../screens/risk/RiskScreen';
 import { PrivacyScreen } from '../screens/settings/SettingsScreen';
 import {
   ThemeAreaProvider,
@@ -29,7 +30,6 @@ function PlaceholderScreen({ title }: { title: string }) {
   );
 }
 
-const RiskScreen = () => <PlaceholderScreen title="Cognitive Risk" />;
 const HabitsScreen = () => <PlaceholderScreen title="Habits" />;
 
 function tabIcon(name: LineIconName) {
@@ -104,7 +104,7 @@ export default function MainTabNavigator() {
         headerShown: false,
         tabBarAccessibilityLabel: route.name,
         tabBarActiveTintColor:
-          route.name === 'Dashboard'
+          route.name === 'Dashboard' || route.name === 'Risk'
             ? dashboard.tabActive
             : route.name === 'Usage'
             ? usage.tabActive
@@ -133,7 +133,7 @@ export default function MainTabNavigator() {
         layout={DashboardArea}
       />
       <Tab.Screen name="Usage" component={UsageTestScreen} layout={UsageArea} />
-      <Tab.Screen name="Risk" component={RiskScreen} />
+      <Tab.Screen name="Risk" component={RiskScreen} layout={DashboardArea} />
       <Tab.Screen name="Habits" component={HabitsScreen} />
       <Tab.Screen name="Privacy" component={PrivacyScreen} />
     </Tab.Navigator>

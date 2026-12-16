@@ -6,6 +6,19 @@ import org.junit.Test
 
 class UsageCoverageRangesTest {
     @Test
+    fun unsettledCarryInCannotCertifyYesterdayButDoesNotHideLiveObservation() {
+        val archived = listOf(UsageTimeRange(0, 100))
+        val live = listOf(UsageTimeRange(100, 140), UsageTimeRange(145, 180))
+        assertEquals(
+            listOf(UsageTimeRange(0, 80), UsageTimeRange(100, 140), UsageTimeRange(145, 180)),
+            snapshotObservedRanges(archived, live, UsageInterval("a", 80, 180), 100)
+        )
+        val settled = listOf(UsageTimeRange(0, 140), UsageTimeRange(145, 180))
+        assertEquals(settled, snapshotObservedRanges(archived, live, null, 100))
+        assertEquals(settled, snapshotObservedRanges(archived, live, UsageInterval("a", 150, 180), 100))
+    }
+
+    @Test
     fun unknownAndOverlappingGapsCannotBecomeObservedZero() {
         val scan = UsageScan(emptyList(), null, listOf(UsageGap(10, 30), UsageGap(20, 40), UsageGap(45, 90)))
         assertEquals(listOf(UsageTimeRange(40, 45), UsageTimeRange(90, 100)), scan.observedRanges(25, 100))

@@ -49,6 +49,17 @@ internal fun subtractUsageRanges(
 internal fun UsageScan.observedRanges(from: Long, until: Long): List<UsageTimeRange> =
     subtractUsageRanges(listOf(UsageTimeRange(from, until)), gaps.map { UsageTimeRange(it.start, it.end) })
 
+/** The historic part of an open visit cannot certify completed usage or inactivity. */
+internal fun snapshotObservedRanges(
+    archived: List<UsageTimeRange>,
+    live: List<UsageTimeRange>,
+    provisional: UsageInterval?,
+    localMidnight: Long
+): List<UsageTimeRange> {
+    val unsettled = provisional?.let { UsageTimeRange(it.start, minOf(it.end, localMidnight)) }
+    return subtractUsageRanges(archived + live, listOfNotNull(unsettled))
+}
+
 /** Certify only periods where the saved rows can reproduce the observed completed intervals. */
 internal fun verifiedUsageRanges(
     observed: List<UsageTimeRange>,

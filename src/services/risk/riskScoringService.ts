@@ -16,6 +16,7 @@ import { classifyQuality } from './riskQualityService';
 import { freezeRisk } from './riskTypes';
 import type {
   DailyUsageTarget,
+  RiskBand,
   RiskDomain,
   RiskIndicator,
   RiskReason,
@@ -212,4 +213,14 @@ export function assessRiskEvidence(
   } as const);
 }
 
-export type RiskAssessment = ReturnType<typeof assessRiskEvidence>;
+export type RiskAssessment = ReturnType<typeof assessRiskEvidence> & {
+  readonly coverageAware?: {
+    readonly limited: boolean;
+    readonly fullPeriod: boolean;
+    readonly dailyDates: number;
+    readonly nightDates: number;
+    readonly integrity: boolean;
+    readonly range: Readonly<{ lower: number; upper: number }> | null;
+    readonly stableBand: RiskBand | null;
+  };
+};

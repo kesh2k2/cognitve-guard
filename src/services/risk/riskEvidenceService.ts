@@ -14,8 +14,10 @@ import {
 } from '../usage/usageIntervals';
 import {
   agreesWithLocalClock,
-  observationCheck,
+  summarizeObservationWindow,
 } from '../usage/usageObservation';
+import type { AppUsageSession } from '../usage/usageSessionService';
+import { isValidSession } from '../usage/usageSessionService';
 import type {
   UsageRangeSnapshot,
   UsageWindow,
@@ -89,6 +91,39 @@ function measureNightOverlap(
 
 export class InvalidRiskEvidenceError extends Error {}
 
+type DayExclusion =
+  | 'IN_PROGRESS'
+  | 'BEFORE_COLLECTION'
+  | 'OBSERVATION_GAPS'
+  | 'NO_OBSERVATION'
+  | 'LEGACY_TOTALS'
+  | 'PROVISIONAL_USAGE';
+type Source =
+  | NonNullable<AppUsageSession['source']>
+  | 'unspecified'
+  | 'legacy-aggregate';
+
+function dateSources(
+  sessions: readonly AppUsageSession[],
+  start: number,
+  end: number,
+) {
+  const sources = new Map<string, Set<Source>>();
+  for (const session of sessions) {
+    if (!isValidSession(session)) continue;
+    let from = Math.max(start, session.startTimestamp);
+    const until = Math.min(end, session.endTimestamp);
+    while (from < until) {
+      const date = formatLocalDate(new Date(from));
+      const day = sources.get(date) ?? new Set<Source>();
+      day.add(session.source ?? 'unspecified');
+      sources.set(date, day);
+      from = dayStart(dateAt(date, 1));
+    }
+  }
+  return sources;
+}
+
 export function assembleRiskEvidence(
   raw: UsageRangeSnapshot,
   period: RiskPeriod,
@@ -125,7 +160,6 @@ export function assembleRiskEvidence(
   });
   const invalid = current.quality.invalidSessionCount + malformed;
   const observed = unionUsageWindows(raw.observed);
-  const completelyObserved = observationCheck(observed);
   const currentRecords = windowsOf(current);
   const currentElapsed = unionUsageWindows(currentRecords);
   const provisional = raw.provisional
@@ -140,17 +174,17 @@ export function assembleRiskEvidence(
     const legacy = legacyDates.has(date);
     const provisionalMs = durationWithin(provisional, window);
     const completed = date < raw.localDate;
-    const observedMs = durationWithin(observed, window);
-    const full =
-      elapsedEnd > startMs && completelyObserved(startMs, elapsedEnd);
-    const coverageState =
-      elapsedEnd <= startMs
-        ? 'unelapsed'
-        : full
-        ? 'observed'
-        : observedMs > 0
-        ? 'partial'
-        : 'missing';
+    const coverage = summarizeObservationWindow(observed, startMs, elapsedEnd);
+    const full = coverage.classification === 'observed';
+    const exclusions: DayExclusion[] = [];
+    if (!completed) exclusions.push('IN_PROGRESS');
+    if (startMs < raw.collectionStartMs) exclusions.push('BEFORE_COLLECTION');
+    if (coverage.classification === 'partial')
+      exclusions.push('OBSERVATION_GAPS');
+    if (coverage.classification === 'missing')
+      exclusions.push('NO_OBSERVATION');
+    if (legacy) exclusions.push('LEGACY_TOTALS');
+    if (provisionalMs > 0) exclusions.push('PROVISIONAL_USAGE');
     return {
       date,
       startMs,
@@ -158,13 +192,22 @@ export function assembleRiskEvidence(
       elapsedEnd,
       completed,
       full,
-      coverageState,
-      observedMs,
+      coverageState: coverage.classification,
+      observedMs: coverage.observedMs,
+      expectedMs: coverage.expectedMs,
+      gapMs: coverage.gapMs,
+      gapCount: coverage.gapCount,
+      exclusions,
       legacy,
       provisionalMs,
     };
   };
 
+  const sources = dateSources(
+    completedRecords,
+    dayStart(range.startDate),
+    raw.snapshotAtMs,
+  );
   let firstNightRecord = 0;
   const days = Array.from({ length: range.dates }, (_, offset) => {
     const day = dayEvidence(dateAt(range.startDate, offset));
@@ -187,6 +230,10 @@ export function assembleRiskEvidence(
       last++;
     return {
       ...day,
+      sources: [
+        ...(sources.get(day.date) ?? []),
+        ...(day.legacy ? ['legacy-aggregate' as const] : []),
+      ],
       completedMs: durationWithin(currentElapsed, window),
       expectedNightMs,
       observedNightMs,
@@ -222,6 +269,90 @@ export function assembleRiskEvidence(
         ])
       : runs,
   );
+  // Descriptive evidence can use reliable intervals on partial dates. The scoring
+  // cohort above, and its denominators, remain exactly as specified by PDBRI.
+  const descriptiveDays = period === 'today' ? days : completedDays;
+  const descriptiveWindows = unionUsageWindows(
+    descriptiveDays
+      .filter(day => !day.legacy)
+      .map(day => ({ startMs: day.startMs, endMs: day.elapsedEnd })),
+  );
+  const descriptiveRuns = intersectUsageWindows(observed, descriptiveWindows);
+  const descriptivePatterns =
+    period === 'today' && !days[0].legacy
+      ? patterns
+      : measureRiskPatterns(current, descriptiveRuns);
+  const recordedMs = descriptiveDays.reduce(
+    (sum, day) => sum + day.completedMs,
+    0,
+  );
+  const nightRecordedMs = descriptiveDays.reduce(
+    (sum, day) => sum + day.nightMs,
+    0,
+  );
+  const partial = descriptiveDays.some(
+    day => !day.full || day.legacy || (day.completed && day.provisionalMs > 0),
+  );
+  const nightKnown =
+    descriptiveDays.some(day => day.expectedNightMs > 0) &&
+    descriptiveDays.every(
+      day =>
+        day.expectedNightMs === day.observedNightMs &&
+        !day.legacy &&
+        !day.nightProvisionalMs,
+    );
+  const patternCounts =
+    !invalid &&
+    !descriptivePatterns.overlappingRecords &&
+    descriptiveRuns.length > 0
+      ? descriptivePatterns
+      : null;
+  const confirmedPatternZero =
+    !partial && descriptiveDays.every(day => !day.provisionalMs);
+  const completedMs =
+    !invalid && (recordedMs > 0 || !partial) ? recordedMs : null;
+  const today = days[days.length - 1];
+  const todayScreenTimeMs =
+    period !== 'today' || invalid
+      ? null
+      : today.provisionalMs > 0
+      ? durationWithin(
+          unionUsageWindows(
+            [...currentElapsed, ...provisional].sort(
+              (a, b) => a.startMs - b.startMs,
+            ),
+          ),
+          [{ startMs: today.startMs, endMs: today.elapsedEnd }],
+        )
+      : completedMs;
+  const descriptive = {
+    partial,
+    completedMs,
+    todayScreenTimeMs,
+    provisionalMs:
+      period === 'today' && days[0].provisionalMs > 0
+        ? days[0].provisionalMs
+        : null,
+    nightMs:
+      !invalid && (nightRecordedMs > 0 || nightKnown) ? nightRecordedMs : null,
+    switches:
+      patternCounts && (patternCounts.switches > 0 || confirmedPatternZero)
+        ? patternCounts.switches
+        : null,
+    checks:
+      patternCounts && (patternCounts.checks > 0 || confirmedPatternZero)
+        ? patternCounts.checks
+        : null,
+    longestActiveMs:
+      patternCounts &&
+      (patternCounts.longestActiveMs > 0 || confirmedPatternZero)
+        ? patternCounts.longestActiveMs
+        : null,
+    briefVisits:
+      patternCounts && (patternCounts.briefVisits > 0 || confirmedPatternZero)
+        ? patternCounts.briefVisits
+        : null,
+  };
   const targetDays = completedDays.reduce(
     (sum, day) => sum + day.endMs - day.startMs,
     0,
@@ -291,6 +422,7 @@ export function assembleRiskEvidence(
     collectionStartMs: raw.collectionStartMs,
     authorisation: { ...authorisation },
     days,
+    descriptive,
     todayCompletedMs: days[days.length - 1].completedMs,
     effectiveDates: eligibleDays.map(day => day.date),
     excludedDates: days

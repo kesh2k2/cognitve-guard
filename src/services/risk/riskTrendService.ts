@@ -367,7 +367,11 @@ export function analyseRiskHistory(
     contributionChanges: previous
       ? calculateDomainChanges(current, previous)
       : null,
-    trend: { ...trend, referenceDates: series.map(row => row.referenceDate) },
+    trend: {
+      ...trend,
+      referenceDates: series.map(row => row.referenceDate),
+      records: series,
+    },
     reasons: previous ? [] : ['INSUFFICIENT_HISTORY' as const],
     ruleVersion: historyRules.version,
     limitation:

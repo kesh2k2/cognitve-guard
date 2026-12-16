@@ -94,6 +94,7 @@ export function createRiskCheckpoint(
 ): RiskCheckpoint | null {
   const { evidence, overall } = assessment;
   if (
+    assessment.coverageAware ||
     evidence.period === 'today' ||
     assessment.target.durationMs !== target.durationMs
   )

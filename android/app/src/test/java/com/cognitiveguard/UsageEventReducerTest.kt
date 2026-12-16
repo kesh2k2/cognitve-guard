@@ -133,6 +133,15 @@ class UsageEventReducerTest {
     }
 
     @Test
+    fun screenOffBeforeArchiveBoundaryCertifiesInactivityThroughTheNextDay() {
+        val scan = reduce(event(900, SCREEN_OFF), event(8_000, SCREEN_ON))
+        assertEquals(listOf(UsageTimeRange(1_000, 8_000)), scan.observedRanges(1_000, 10_000))
+        assertEquals(UsageCoverage.OBSERVED, scan.coverage(1_000, 8_000))
+        assertEquals(UsageCoverage.UNAVAILABLE, scan.coverage(8_000, 10_000))
+        assertTrue(scan.completed.isEmpty())
+    }
+
+    @Test
     fun duplicateEventsAndOutOfOrderScreenEventsCannotInflateCompletedUsage() {
         val screenOn = event(0, SCREEN_ON)
         val resumed = event(100, RESUMED, "a")

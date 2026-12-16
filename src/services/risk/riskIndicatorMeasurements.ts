@@ -84,10 +84,11 @@ export function targetState(target?: DailyUsageTarget) {
 }
 
 export function isNoObservedActivity(evidence: RiskEvidence): boolean {
-  const completedCount = evidence.days.filter(day => day.completed).length;
+  const completed = evidence.days.filter(day => day.completed);
   return (
-    completedCount > 0 &&
-    evidence.effectiveDates.length === completedCount &&
+    completed.length > 0 &&
+    completed.every(day => day.full) &&
+    evidence.effectiveDates.length === completed.length &&
     evidence.completedElapsedMs === 0 &&
     evidence.quality.invalidRecords === 0
   );
@@ -267,8 +268,16 @@ export function readIndicators(
         reading('dailyTarget', targetDetails.durationMs, 'ms'),
         ...(currentDay
           ? [
-              reading('todayCompletedElapsed', currentDay.completedMs, 'ms'),
-              reading('todayProvisional', currentDay.provisionalMs, 'ms'),
+              reading(
+                'todayCompletedElapsed',
+                evidence.descriptive.completedMs,
+                'ms',
+              ),
+              reading(
+                'todayProvisional',
+                evidence.descriptive.provisionalMs,
+                'ms',
+              ),
             ]
           : []),
       ],
@@ -293,7 +302,7 @@ export function readIndicators(
         reading('eligibleNightWindows', nightCount, 'count'),
         reading('qualifyingNightWindows', qualifying, 'count'),
         ...(currentDay
-          ? [reading('todayRecordedNight', currentDay.nightMs, 'ms')]
+          ? [reading('todayRecordedNight', evidence.descriptive.nightMs, 'ms')]
           : []),
       ],
       [nightMean, nightShare],

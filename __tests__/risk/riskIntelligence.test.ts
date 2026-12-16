@@ -5,6 +5,7 @@ import { deleteLocalUsageHistory } from '../../src/services/usage/usageHistoryCo
 import { invalidateUsageSnapshots } from '../../src/services/usage/usageRangeService';
 import {
   day,
+  eligibleRawFixture,
   minute,
   now,
   rawFixture,
@@ -52,6 +53,50 @@ test('reads both ranges once and revalidates the native permit before publishing
     true,
   );
   expect(permit.recheck).toHaveBeenCalledWith('30');
+});
+
+test('authorises each selected period and evaluates its own rolling local dates', async () => {
+  const service = createRiskIntelligenceService({ period: 'today' });
+  native.getUsageRangeSnapshot.mockResolvedValueOnce(rawFixture('today'));
+  const current = await service.assess();
+  expect(current).toMatchObject({
+    status: 'descriptive',
+    effectivePeriod: { startDate: today, endDate: today, dates: [] },
+  });
+  expect(native.getUsageRangeSnapshot).toHaveBeenLastCalledWith(
+    today,
+    today,
+    true,
+  );
+
+  for (const [period, earlierStart, startDate, completed] of [
+    ['week', -13, -6, 6],
+    ['month', -59, -29, 29],
+  ] as const) {
+    native.getUsageRangeSnapshot.mockResolvedValueOnce(
+      eligibleRawFixture(period),
+    );
+    service.setRequest({ period, target: { durationMs: 60 * minute } });
+    const result = await service.assess();
+    expect(native.getUsageRangeSnapshot).toHaveBeenLastCalledWith(
+      day(earlierStart),
+      today,
+      true,
+    );
+    expect(result).toMatchObject({
+      status: 'available',
+      overall: { score: expect.any(Number) },
+      effectivePeriod: {
+        startDate: day(startDate),
+        endDate: today,
+        dates: Array.from({ length: completed }, (_, index) =>
+          day(startDate + index),
+        ),
+      },
+    });
+  }
+  expect(permit.authorise).toHaveBeenCalledTimes(3);
+  expect(permit.recheck).toHaveBeenCalledTimes(3);
 });
 
 function holdRecheck() {

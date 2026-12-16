@@ -20,6 +20,7 @@ import {
   rawFixture,
   today,
   visit,
+  withDailyObservationGaps,
 } from '../../test-support/riskFixtures';
 
 jest.mock('react-native', () => ({
@@ -45,6 +46,57 @@ jest.mock('react-native', () => ({
 const usage = NativeModules.UsageStatsModule;
 const report = NativeModules.DigitalReportModule;
 const settings = NativeModules.AppSettingsModule;
+
+test.each(['week', 'month'] as const)(
+  'calculates recorded %s activity on one read and writes only the strict checkpoint',
+  async period => {
+    const snapshot = withDailyObservationGaps(period);
+    scope = snapshot.collectionStartMs;
+    usage.getUsageRangeSnapshot.mockResolvedValue(snapshot);
+    await setRiskTarget({ durationMs: 60 * minute });
+    const result = await createRiskInsightService({ period }).refresh();
+    expect(usage.getUsageRangeSnapshot).toHaveBeenCalledTimes(1);
+    expect(result.status).toBe('available');
+    if (result.status !== 'available') throw new Error('Risk view unavailable');
+    expect(result.assessment.model.version).toBe('1.1');
+    expect(result.assessment.overall.score).toBeCloseTo(84.450549);
+    expect(result.assessment.coverageAware).toMatchObject({
+      limited: true,
+      range: { lower: 55, upper: 95 },
+    });
+    expect(result.assessment.indicators.B.score).toBeNull();
+    expect(result.checkpoint?.model.version).toBe('1.0');
+    expect(result.checkpoint?.score).toBeNull();
+    expect(result.history?.change?.absoluteChange ?? null).toBeNull();
+    expect(usage.saveRiskCheckpoint).toHaveBeenCalledTimes(1);
+  },
+);
+
+test('keeps night or day indicators independently available without a shared cohort', async () => {
+  await setRiskTarget({ durationMs: 60 * minute });
+  const source = createRiskInsightService({ period: 'week' });
+  for (const [offset, available, missing] of [
+    [4, 'U', 'N'],
+    [9, 'N', 'U'],
+  ] as const) {
+    invalidateUsageSnapshots();
+    const raw = withDailyObservationGaps('week', offset);
+    // Removing daytime coverage from most days can leave eligible complete nights.
+    if (offset === 9) {
+      raw.observed = raw.observed.map((window, index) =>
+        index === 0
+          ? { ...window, endMs: window.endMs - 30 * minute }
+          : { ...window, startMs: window.startMs + 30 * minute },
+      );
+    }
+    usage.getUsageRangeSnapshot.mockResolvedValue(raw);
+    const result = await source.refresh();
+    if (result.status !== 'available') throw new Error('Risk view unavailable');
+    expect(result.assessment.overall.score).toBeNull();
+    expect(result.assessment.indicators[available].score).not.toBeNull();
+    expect(result.assessment.indicators[missing].score).toBeNull();
+  }
+});
 let persistedTarget: { durationMs: number | null; revision: number };
 let generation: number;
 let permitted: boolean;
@@ -365,23 +417,37 @@ test('retrospective results end at the historical midnight and are never persist
   });
 });
 
-test('rejects retrospective sessions still active at the historical cutoff', async () => {
-  const raw = rawFixture('week', [visit(-2, 23 * 60 + 55, 10)]);
-  usage.getUsageRangeSnapshot.mockImplementationOnce(
-    async (startDate: string, endDate: string) => ({
-      ...raw,
-      startDate,
-      endDate,
-      rangeStartMs: midnight(startDate),
-    }),
-  );
-  await expect(
-    readRetrospectiveRiskScenario('week', day(-1), { useCurrentTarget: true }),
-  ).resolves.toMatchObject({
-    status: 'unavailable',
-    reasons: ['INCOMPATIBLE_HISTORY'],
-  });
-});
+test.each(['completed', 'provisional'] as const)(
+  'rejects %s retrospective sessions spanning the historical cutoff',
+  async source => {
+    const session = visit(-2, 23 * 60 + 55, 10);
+    const raw = rawFixture('week', source === 'completed' ? [session] : []);
+    if (source === 'provisional') {
+      raw.provisional = {
+        packageName: session.packageName,
+        startMs: session.startTimestamp,
+        endMs: now,
+      };
+    }
+    usage.getUsageRangeSnapshot.mockImplementationOnce(
+      async (startDate: string, endDate: string) => ({
+        ...raw,
+        startDate,
+        endDate,
+        rangeStartMs: midnight(startDate),
+      }),
+    );
+    await expect(
+      readRetrospectiveRiskScenario('week', day(-1), {
+        useCurrentTarget: true,
+      }),
+    ).resolves.toMatchObject({
+      status: 'unavailable',
+      reasons: ['INCOMPATIBLE_HISTORY'],
+    });
+    expect(usage.saveRiskCheckpoint).not.toHaveBeenCalled();
+  },
+);
 
 test('a newer refresh supersedes an in-flight write and saves one checkpoint', async () => {
   const service = createRiskInsightService({ period: 'week' });

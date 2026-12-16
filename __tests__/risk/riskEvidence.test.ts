@@ -10,15 +10,123 @@ import { summarizeUsageSnapshot } from '../../src/services/usage/usageSnapshotSe
 import { assessRiskEvidence } from '../../src/services/risk/riskScoringService';
 import {
   day,
+  eligibleRawFixture,
   evidenceFor,
   midnight,
   minute,
   now,
   rawFixture,
   visit,
+  withDailyObservationGaps,
 } from '../../test-support/riskFixtures';
 
 const target = { durationMs: 60 * minute };
+
+test('the same 96.3% coverage can lose every night when gaps fall inside the night window', () => {
+  const evidence = evidenceFor(withDailyObservationGaps('week', 4));
+  const assessment = assessRiskEvidence(evidence, target);
+  expect(
+    evidence.dayCoverage.observedMs / evidence.dayCoverage.expectedMs,
+  ).toBeCloseTo(0.963, 8);
+  expect(evidence.nightDays).toEqual([]);
+  expect(evidence.descriptive.nightMs).toBe(6 * 90 * minute);
+  expect(assessment.indicators.N).toMatchObject({
+    score: null,
+    reasons: expect.arrayContaining(['INSUFFICIENT_SAMPLE']),
+  });
+  expect(assessment.overall.score).toBeNull();
+});
+
+test.each(['week', 'month'] as const)(
+  '%s can have 96.3%% elapsed coverage and zero eligible completed dates',
+  period => {
+    const evidence = evidenceFor(withDailyObservationGaps(period), period);
+    const result = assessRiskEvidence(evidence, target);
+    const { observedMs, expectedMs } = evidence.dayCoverage;
+    expect(observedMs / expectedMs).toBeCloseTo(0.963, 8);
+    expect(evidence.effectiveDates).toEqual([]);
+    expect(evidence.days.filter(item => item.completed)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          gapCount: 1,
+          exclusions: ['OBSERVATION_GAPS'],
+        }),
+      ]),
+    );
+    expect(
+      evidence.days
+        .filter(item => item.completed)
+        .every(item => item.gapCount === 1 && !item.full),
+    ).toBe(true);
+    expect(evidence.descriptive).toMatchObject({
+      partial: true,
+      switches: expect.any(Number),
+    });
+    expect(result.indicators.N.score).toBeCloseTo(80);
+    for (const id of ['U', 'S', 'C', 'L', 'F', 'B'] as const)
+      expect(result.indicators[id].score).toBeNull();
+    expect(result.overall).toMatchObject({
+      score: null,
+      reasons: expect.arrayContaining([
+        'INCOMPATIBLE_COHORT',
+        'REQUIRED_DOMAIN_UNAVAILABLE',
+      ]),
+    });
+  },
+);
+
+test.each(['week', 'month'] as const)(
+  '%s computes each indicator and the genuine composite from session data',
+  period => {
+    const evidence = evidenceFor(eligibleRawFixture(period), period);
+    expect(evidence.effectiveDates).toHaveLength(period === 'week' ? 6 : 29);
+    const assessment = assessRiskEvidence(evidence, target);
+    const { indicators } = assessment;
+    const switching = 60 * ((23 / 2.1 - 5) / 25) + 40;
+    const checking = 60 * ((22 / 2.1 - 2) / 13) + 40;
+    expect(indicators.U.score).toBeCloseTo(100);
+    expect(indicators.N.score).toBeCloseTo(80);
+    expect(indicators.S.score).toBeCloseTo(switching);
+    expect(indicators.C.score).toBeCloseTo(checking);
+    expect(indicators.L.score).toBeCloseTo(80);
+    expect(indicators.F.score).toBeCloseTo(100);
+    expect(indicators.B.score).toBeCloseTo(100);
+    expect(assessment.overall.score).toBeCloseTo(
+      (260 + (switching + checking + 100) / 3) / 4,
+    );
+    expect(assessment.overall.classification).toBe('HIGH');
+  },
+);
+
+test('ongoing carry-in stays provisional on both sides of midnight in shared measurements', () => {
+  const raw = rawFixture();
+  const boundary = midnight(day(0));
+  raw.provisional = {
+    packageName: 'a',
+    startMs: boundary - minute,
+    endMs: now,
+  };
+  raw.observed = [
+    { startMs: raw.rangeStartMs, endMs: boundary - minute },
+    { startMs: boundary, endMs: now },
+  ];
+  const evidence = evidenceFor(raw);
+  expect(evidence.effectiveDates).not.toContain(day(-1));
+  expect(evidence.days.find(item => item.date === day(-1))).toMatchObject({
+    exclusions: ['OBSERVATION_GAPS', 'PROVISIONAL_USAGE'],
+    provisionalMs: minute,
+  });
+  const priorDay = { startDate: day(-1), endDate: day(-1) };
+  expect(summarizeUsageSnapshot(raw, priorDay)).toMatchObject({
+    completedUsageMs: null,
+    provisionalUsageMs: minute,
+    daily: [{ coverage: 'partial', completedMs: null }],
+  });
+  expect(evidenceFor(raw, 'today').descriptive).toMatchObject({
+    completedMs: 0,
+    provisionalMs: now - boundary,
+  });
+});
 
 test('reconciles completed elapsed, night, switches, checks, visits, blocks and history on identical dates', () => {
   const sessions = [

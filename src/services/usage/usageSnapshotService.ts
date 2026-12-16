@@ -9,6 +9,7 @@ import {
   StaleUsageSnapshotError,
 } from './usageRangeService';
 import type {UsageRangeSnapshot, UsageWindow} from './usageRangeService';
+import {summarizeObservationWindow} from './usageObservation';
 
 export type UsageSnapshotRequest = {
   startDate: string;
@@ -116,22 +117,16 @@ export function summarizeUsageDays(
 
   const daily: UsageSnapshotDay[] = [];
   let observedMs = 0;
-  let firstWindow = 0;
   for (let day = shiftLocalDate(parseDay(startDate), 0); formatLocalDate(day) <= endDate; day = shiftLocalDate(day, 1)) {
     const date = formatLocalDate(day);
     const startOfDay = day.getTime();
     const endOfDay = Math.min(raw.snapshotAtMs, shiftLocalDate(day, 1).getTime());
-    const duration = Math.max(0, endOfDay - startOfDay);
-    while (firstWindow < raw.observed.length && raw.observed[firstWindow].endMs <= startOfDay) firstWindow++;
-    let known = 0;
-    for (let index = firstWindow; index < raw.observed.length && raw.observed[index].startMs < endOfDay; index++) {
-      known += overlap(raw.observed[index], startOfDay, endOfDay);
-    }
-    observedMs += known;
+    const observation = summarizeObservationWindow(raw.observed, startOfDay, endOfDay);
+    observedMs += observation.observedMs;
     const row = recordsByDay.get(date);
-    const coverage = known === 0 ? 'missing' : known >= duration ? 'observed' : 'partial';
-    const completedMs = row?.completedMs || (coverage === 'observed' ? 0 : null);
+    const coverage = observation.classification === 'unelapsed' ? 'missing' : observation.classification;
     const legacyMs = row?.legacyMs ?? 0;
+    const completedMs = row?.completedMs || (coverage === 'observed' && legacyMs === 0 ? 0 : null);
     daily.push({date, coverage, completedMs, legacyMs,
       recordedMs: legacyMs > 0 || completedMs !== null ? (completedMs ?? 0) + legacyMs : null});
   }
@@ -179,7 +174,7 @@ export function summarizeUsageSnapshot(
   const allApps = Array.from(applications.values(), app => ({...app, recordedMs: app.completedMs + app.legacyMs}))
     .sort((a, b) => (b.recordedMs + b.provisionalMs) - (a.recordedMs + a.provisionalMs));
   const complete = selectedMs > 0 && observedMs >= selectedMs;
-  const hasCompletedData = complete || dataset.sessions.length > 0;
+  const hasCompletedData = dataset.sessions.length > 0 || (complete && daily.every(day => day.legacyMs === 0));
   const completedUsageMs = hasCompletedData ? summary.totalDurationMs : null;
   const recordedDays = daily.filter(day => day.recordedMs !== null).length;
   const recordedUsageMs = recordedDays > 0

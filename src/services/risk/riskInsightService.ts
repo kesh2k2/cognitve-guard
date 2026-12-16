@@ -5,6 +5,7 @@ import {
 } from './riskActionService';
 import { createRiskCheckpoint } from './riskCheckpoint';
 import { validateRiskConfig } from './riskConfig';
+import { assessCoverageAwareRisk } from './riskCoverageAssessment';
 import {
   advanceCheckpointGeneration,
   captureRiskLifecycle,
@@ -81,12 +82,28 @@ export function createRiskInsightService(initial: RiskInsightRequest) {
               : { durationMs: target.durationMs },
           includeRecommendationHistory: true,
         });
-        const result = await engine.assessWith(evaluateRiskActionEvidence);
+        const result = await engine.assessWith((raw, strict) => ({
+          actions: evaluateRiskActionEvidence(raw, strict),
+          assessment:
+            selected.period === 'today' || selected.config
+              ? strict
+              : assessCoverageAwareRisk(
+                  raw,
+                  strict,
+                  strict.target.durationMs === null
+                    ? undefined
+                    : { durationMs: strict.target.durationMs },
+                ),
+        }));
         assertCurrent();
         if (!('assessment' in result)) return result;
-        const { assessment, derived } = result;
-        const permit = assessment.authorisation.permissionGeneration;
-        const checkpoint = createRiskCheckpoint(assessment, target);
+        const {
+          assessment: strict,
+          derived: { assessment, actions: actionEvidence },
+        } = result;
+        const permit = strict.authorisation.permissionGeneration;
+        // Only the original 1.0 assessment participates in the scalar history.
+        const checkpoint = createRiskCheckpoint(strict, target);
         const records: StoredCheckpoint[] = [];
         let invalidRecords = 0;
         let cursor: CheckpointCursor | undefined;
@@ -133,9 +150,12 @@ export function createRiskInsightService(initial: RiskInsightRequest) {
           checkpoint && historyReason === null
             ? analyseRiskHistory(checkpoint, records)
             : null;
-        const explanation = explainRiskInsight(assessment, history);
+        const explanation = explainRiskInsight(
+          assessment,
+          assessment.coverageAware ? null : history,
+        );
         const actions = selectRiskActions(
-          derived,
+          actionEvidence,
           assessment,
           preferences.recommendationFeedback ?? {},
         );
@@ -156,6 +176,11 @@ export function createRiskInsightService(initial: RiskInsightRequest) {
           },
           explanation,
           actions,
+          actionEvidence: actionEvidence && {
+            candidates: actionEvidence.candidates,
+            names: [...actionEvidence.names],
+            qualityNote: actionEvidence.qualityNote,
+          },
           source: {
             snapshotAtMs: assessment.snapshotAtMs,
             scopeStartMs: assessment.evidence.collectionStartMs,

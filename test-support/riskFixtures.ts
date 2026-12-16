@@ -67,6 +67,49 @@ export function rawFixture(
 export const evidenceFor = (raw = rawFixture(), period: RiskPeriod = 'week') =>
   assembleRiskEvidence(raw, period, auth);
 
+export function eligibleRawFixture(period: 'week' | 'month') {
+  const dates = period === 'week' ? 7 : 30;
+  return rawFixture(
+    period,
+    Array.from({ length: dates - 1 }, (_day, index) => {
+      const offset = -index - 1;
+      return [
+        ...Array.from({ length: 24 }, (_, visitIndex) =>
+          visit(
+            offset,
+            9 * 60 + visitIndex * 1.75,
+            1.5,
+            visitIndex % 2 ? 'a' : 'b',
+          ),
+        ),
+        visit(offset, 22 * 60, 90),
+        visit(offset - dates, 9 * 60, 60),
+      ];
+    }).flat(),
+  );
+}
+
+export function withDailyObservationGaps(
+  period: 'week' | 'month',
+  gapHour = 12,
+) {
+  const raw = eligibleRawFixture(period);
+  const dates = period === 'week' ? 7 : 30;
+  let cursor = raw.rangeStartMs;
+  const observed = Array.from({ length: dates - 1 }, (_, index) => {
+    const start = midnight(day(1 - dates + index));
+    const end = midnight(day(2 - dates + index));
+    const gapStart = start + gapHour * 60 * minute;
+    const window = { startMs: cursor, endMs: gapStart };
+    cursor = gapStart + Math.round((end - start) * 0.037);
+    return window;
+  });
+  return {
+    ...raw,
+    observed: [...observed, { startMs: cursor, endMs: raw.rangeEndMs }],
+  };
+}
+
 export function formulaEvidence() {
   const evidence = evidenceFor();
   return {

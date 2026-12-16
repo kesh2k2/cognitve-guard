@@ -23,7 +23,7 @@ function visit(start: number, end: number, usageDate = date): AppUsageSession {
 test('equivalent completed app metrics reconcile while night time stays a subset', () => {
   const visits = [
     visit(midnight - 0.25 * hour, midnight + 0.5 * hour, '2026-03-07'),
-    visit(midnight + 5.75 * hour, midnight + 6.25 * hour),
+    visit(new Date(`${date}T05:45:00`).getTime(), new Date(`${date}T06:15:00`).getTime()),
     visit(midnight + 11 * hour, midnight + 11.25 * hour),
   ];
   const completedMs = 1.25 * hour;

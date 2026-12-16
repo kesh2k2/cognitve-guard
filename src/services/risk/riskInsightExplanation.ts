@@ -3,6 +3,7 @@ import { riskReasonExplanations } from './riskExplanationService';
 import type { HistoryReason } from './riskHistoryTypes';
 import type { RiskAssessment } from './riskScoringService';
 import type { RiskHistoryAnalysis } from './riskTrendService';
+import type { Immutable } from './riskTypes';
 
 const domainLabels = {
   U: 'Usage intensity',
@@ -42,7 +43,7 @@ const comparisonReasons: Record<HistoryReason, string> = {
 
 export function explainRiskInsight(
   assessment: RiskAssessment,
-  history: RiskHistoryAnalysis | null,
+  history: Immutable<RiskHistoryAnalysis> | null,
 ) {
   const { overall, indicators } = assessment;
   const contributions =

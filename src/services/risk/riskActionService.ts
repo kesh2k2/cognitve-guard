@@ -8,6 +8,7 @@ import { rangeOf } from '../recommendations/recommendationEvidenceHelpers';
 import { recommendFromSnapshot } from '../recommendations/recommendationEngine';
 import type { RecommendationFeedback } from '../recommendations/recommendationFeedback';
 import { generalGuidance } from '../recommendations/recommendationKnowledgeBase';
+import { actionTemplates } from '../recommendations/recommendationActions';
 import { selectRecommendations } from '../recommendations/recommendationRankingService';
 import type {
   Recommendation,
@@ -48,6 +49,17 @@ const destinations = new Set<RecommendationDestination>([
   'switching',
   'continuous',
 ]);
+
+/** Android's general alert advice is available. CognitiveGuard risk alert controls are deferred. */
+export function supportsRiskRecommendation(item: Recommendation) {
+  const app =
+    item.targetApp ??
+    item.evidence.find(reading => reading.apps.length > 0)?.apps[0];
+  return (
+    item.actionGroup !== actionTemplates.notifications.group ||
+    app !== 'com.cognitiveguard'
+  );
+}
 
 function related(item: Recommendation): RiskIndicator | undefined {
   return (
@@ -101,7 +113,10 @@ export function evaluateRiskActionEvidence(
 }
 
 export function selectRiskActions(
-  evaluated: RecommendationResult | null,
+  evaluated: Pick<
+    RecommendationResult,
+    'candidates' | 'names' | 'qualityNote'
+  > | null,
   assessment: RiskAssessment,
   feedback: RecommendationFeedback,
 ) {
@@ -127,7 +142,8 @@ export function selectRiskActions(
         reading.generatedAt === evidence.snapshotAtMs,
     );
   const candidates = (evaluated?.candidates ?? []).filter(
-    item => related(item) && periodMatches(item),
+    item =>
+      related(item) && periodMatches(item) && supportsRiskRecommendation(item),
   );
   const ranked = selectRecommendations(candidates, feedback).map(item => {
     const indicator = related(item)!;
